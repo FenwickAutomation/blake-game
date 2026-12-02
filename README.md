@@ -21,14 +21,18 @@ Open the live Railway link in Chrome or Edge on a computer with a mouse and keyb
 | Flashlight | F |
 | Pause / free the mouse | Esc |
 
-## What is in the game so far (Stage 1 of 8)
+## What is in the game so far (Stage 2 of 8)
 
-- Title screen, loading screen, settings, credits and pause menu.
-- One map: the **Training Compound** (firing range, killhouse, catwalk).
-- Movement, leaning, crouching, sprinting, jumping, stairs.
-- One rifle with recoil, aiming, reloading, shell casings, bullet holes and sound.
-- Steel targets and a timed killhouse course that remembers your best time.
-- A live connection to the game server (shown bottom-left of the menu), ready for multiplayer later.
+- Title screen, loading screen, credits and pause menu.
+- **Nine weapons**: assault rifle, SMG, pump shotgun, marksman rifle, LMG, bolt-action sniper, pistol, revolver and machine pistol - each with its own recoil, sound, handling and reload.
+- **Attachments**: iron sights, red dot, holographic, 2.5x and 4x scopes, suppressor, vertical grip and a laser sight (red, green or purple).
+- **Loadout screen** with a 3D weapon preview you can rotate.
+- **Full settings**: mouse, every key rebindable, field of view, crosshair style and colour, colourblind modes, graphics presets plus individual options, and separate volume sliders.
+- **Full HUD**: health and armour, ammo, weapon icons, compass, timer, kill feed, hit markers, damage indicator and objective marker.
+- One map: the **Training Compound** (firing range, killhouse, catwalk) with a timed course.
+- Movement: lean, crouch, sprint, jump, stairs and **vaulting** over cover and through windows.
+
+Extra keys: `1` / `2` or mouse wheel swap weapons, `V` melee, `T` inspect, `L` laser, `Tab` session stats.
 
 ## How it is put together
 

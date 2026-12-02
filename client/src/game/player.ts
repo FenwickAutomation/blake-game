@@ -20,7 +20,11 @@ export class Player {
   onGround = true; sprinting = false; walking = false;
   recoilPitch = 0; recoilYaw = 0; shake = 0;
   bobPhase = 0; moveAmount = 0; landKick = 0;
-  health = 100;
+  health = 100; armour = 100;
+  vaulting = false; weaponSpeed = 1; canVault = false;
+  private vault: { from: THREE.Vector3; to: THREE.Vector3; apex: number; t: number; dur: number; crouchAfter: boolean } | null = null;
+  private vaultCheck = 0;
+  onDamage: (amount: number, from: THREE.Vector3 | null) => void = () => {};
   surface: Surface = 'asphalt';
   /** Set by the weapon each frame. */
   adsAmount = 0; adsZoom = 1;
@@ -32,7 +36,7 @@ export class Player {
 
   spawn(p: THREE.Vector3, yaw: number) {
     this.pos.copy(p); this.vel.set(0, 0, 0); this.yaw = yaw; this.pitch = 0; this.crouch = 0; this.crouching = false;
-    this.lean = this.leanTarget = 0; this.recoilPitch = this.recoilYaw = 0; this.health = 100; this.onGround = true;
+    this.lean = this.leanTarget = 0; this.recoilPitch = this.recoilYaw = 0; this.health = 100; this.armour = 100; this.onGround = true; this.vault = null; this.vaulting = false;
   }
 
   update(dt: number, input: Input, level: Level, audio: AudioEngine) {
@@ -40,15 +44,17 @@ export class Player {
     const zoomSlow = THREE.MathUtils.lerp(1, settings.adsSensitivity / this.adsZoom, this.adsAmount);
     const sens = settings.sensitivity * 0.00038 * zoomSlow;
     this.yaw -= input.mouseDX * sens;
-    let dp = -input.mouseDY * sens;
+    let dp = -input.mouseDY * sens * (settings.invertY ? -1 : 1);
     // Pulling down against recoil "uses up" the recoil instead of dipping the view afterwards.
     if (dp < 0 && this.recoilPitch > 0) { const use = Math.min(this.recoilPitch, -dp); this.recoilPitch -= use; dp += use; }
     this.pitch = THREE.MathUtils.clamp(this.pitch + dp, -1.5, 1.5);
     const rec = Math.exp(-dt * 7);
     this.recoilPitch *= rec; this.recoilYaw *= rec; this.shake *= Math.exp(-dt * 12);
 
+    if (this.vault) { this.updateVault(dt, level, audio); return; }
     // ---- stance ----
-    if (input.hit('crouch')) this.crouching = !this.crouching;
+    if (settings.crouchMode === 'hold') this.crouching = input.held('crouch') || (this.crouching && !this.canStand(level));
+    else if (input.hit('crouch')) this.crouching = !this.crouching;
     const fwd = (input.held('forward') ? 1 : 0) - (input.held('back') ? 1 : 0);
     const str = (input.held('right') ? 1 : 0) - (input.held('left') ? 1 : 0);
     const wantSprint = input.held('sprint') && fwd > 0 && this.onGround && this.adsAmount < 0.3;
@@ -70,7 +76,7 @@ export class Player {
 
     // ---- move ----
     const maxSpeed = (this.sprinting ? SPEED.sprint : this.crouch > 0.5 ? SPEED.crouch : this.walking ? SPEED.walk : SPEED.run)
-      * THREE.MathUtils.lerp(1, 0.62, this.adsAmount) * (Math.abs(this.lean) > 0.3 ? 0.8 : 1);
+      * THREE.MathUtils.lerp(1, 0.62, this.adsAmount) * (Math.abs(this.lean) > 0.3 ? 0.8 : 1) * this.weaponSpeed;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     _wish.set(str * cos - fwd * sin, 0, -str * sin - fwd * cos);
     if (_wish.lengthSq() > 1) _wish.normalize();
@@ -81,7 +87,11 @@ export class Player {
     let jumped = false;
     if (this.onGround) {
       this.vel.y = 0;
+      this.vaultCheck -= dt;
+      if (this.vaultCheck <= 0) { this.vaultCheck = 0.12; this.canVault = fwd >= 0 && !!this.findVault(level); }
       if (input.hit('jump')) {
+        const v = this.findVault(level);
+        if (v) { this.vault = v; this.vaulting = true; this.canVault = false; this.vel.set(0, 0, 0); audio.vault(); this.updateVault(0, level, audio); return; }
         if (this.crouching) { if (this.canStand(level)) this.crouching = false; }
         else { this.vel.y = JUMP_V; this.onGround = false; jumped = true; audio.footstep(this.surface, 0.9); }
       }
@@ -111,6 +121,7 @@ export class Player {
     if (grounded && !this.onGround && this.airTime > 0.15) {
       const hard = THREE.MathUtils.clamp((fallSpeed - 3) / 8, 0, 1.2);
       this.landKick = 0.5 + hard; audio.land(this.surface, hard);
+      if (fallSpeed > 10) this.takeDamage((fallSpeed - 10) * 9, null, true);
     }
     this.onGround = grounded;
     this.airTime = grounded ? 0 : this.airTime + dt;
@@ -142,6 +153,52 @@ export class Player {
       const lim = h ? Math.max(0, h.dist - 0.22) : Math.abs(want);
       this.leanOffset = Math.sign(want) * Math.min(Math.abs(want), lim);
     } else this.leanOffset = 0;
+  }
+
+  takeDamage(amount: number, from: THREE.Vector3 | null, ignoreArmour = false) {
+    if (this.health <= 0) return;
+    if (!ignoreArmour && this.armour > 0) { const soak = Math.min(this.armour, amount * 0.45); this.armour -= soak; amount -= soak; }
+    this.health = Math.max(0, this.health - amount); this.shake = Math.min(4, this.shake + 1.5 + amount / 20);
+    this.onDamage(amount, from);
+  }
+
+  /** Looks for low cover or a window sill in front that can be climbed over or onto. */
+  private findVault(level: Level) {
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), p = this.pos, up = new THREE.Vector3(0, 1, 0), f = new THREE.Vector3(fx, 0, fz);
+    const o = new THREE.Vector3();
+    let d = Infinity; // nearest thing in front at shin, hip or chest height (table tops overhang their legs)
+    for (const hgt of [0.3, 0.65, 1.0]) { const h0 = level.raycast(o.set(p.x, p.y + hgt, p.z), f, 0.95); if (h0 && Math.abs(h0.normal.y) < 0.4 && h0.dist < d) d = h0.dist; }
+    if (d === Infinity) return null;
+    let topHit = null as ReturnType<Level['raycast']>, in0 = 0.05; // thin walls need a sample just inside the face
+    for (const off of [0.05, 0.12, 0.2]) { topHit = level.raycast(o.set(p.x + fx * (d + off), p.y + 1.55, p.z + fz * (d + off)), _down, 1.45); if (topHit) { in0 = off; break; } }
+    if (!topHit) return null;
+    const ty = topHit.point.y, h = ty - p.y; if (h < 0.4 || h > 1.3 || topHit.normal.y < 0.7) return null;
+    if (level.raycast(o.set(p.x + fx * (d + in0), ty + 0.05, p.z + fz * (d + in0)), up, 0.9)) return null;      // headroom over the obstacle
+    if (level.raycast(o.set(p.x, ty + 0.45, p.z), f, d + 0.5)) return null;                                           // path to it is clear
+    const mk = (dist: number, y: number, dur: number) => {
+      const to = new THREE.Vector3(p.x + fx * dist, y, p.z + fz * dist);
+      const room = level.raycast(o.set(to.x, y + 0.3, to.z), up, 1.6);
+      if (room && room.dist < 0.95) return null;
+      return { from: p.clone(), to, apex: ty + 0.08, t: 0, dur, crouchAfter: !!room };
+    };
+    for (const extra of [0.55, 0.9, 1.25, 1.6]) { // try to land on the far side
+      const g = level.raycast(o.set(p.x + fx * (d + extra), ty + 0.6, p.z + fz * (d + extra)), _down, h + 2.6);
+      if (!g) continue;
+      if (g.point.y < ty - 0.3) { if (level.raycast(o.set(p.x, ty + 0.45, p.z), f, d + extra + 0.3)) return null; if (g.normal.y < 0.7) return null; return mk(d + extra + 0.15, g.point.y, 0.42 + extra * 0.12); }
+    }
+    return mk(d + 0.45, ty, 0.5); // deep obstacle: climb on top
+  }
+  private updateVault(dt: number, level: Level, audio: AudioEngine) {
+    const v = this.vault!; v.t += dt / v.dur; const t = Math.min(1, v.t), e = t * t * (3 - 2 * t);
+    const lift = Math.max(0.1, v.apex - (v.from.y + v.to.y) / 2);
+    this.pos.lerpVectors(v.from, v.to, e); this.pos.y = THREE.MathUtils.lerp(v.from.y, v.to.y, e) + Math.sin(Math.PI * t) * lift;
+    this.crouch += (1 - this.crouch) * Math.min(1, dt * 14); this.lean *= Math.exp(-dt * 12); this.leanOffset = 0;
+    this.sprinting = false; this.moveAmount *= Math.exp(-dt * 6);
+    this.eye.set(this.pos.x, this.pos.y + this.height - EYE_DROP - Math.sin(Math.PI * t) * 0.22, this.pos.z);
+    if (t >= 1) {
+      this.vault = null; this.vaulting = false; this.onGround = true; this.crouching = v.crouchAfter || !this.canStand(level);
+      this.vel.set(-Math.sin(this.yaw) * 2.2, 0, -Math.cos(this.yaw) * 2.2); this.landKick = 0.5; audio.land(this.surface, 0);
+    }
   }
 
   private canStand(level: Level) {
@@ -176,7 +233,7 @@ export class Player {
 
   /** Place the camera at the eyes, with lean, bob, recoil and landing dip. */
   applyCamera(cam: THREE.PerspectiveCamera, time: number) {
-    if (Math.abs(this.leanOffset) < 1e-4) this.eye.set(this.pos.x, this.pos.y + this.height - EYE_DROP, this.pos.z);
+    if (!this.vault && Math.abs(this.leanOffset) < 1e-4) this.eye.set(this.pos.x, this.pos.y + this.height - EYE_DROP, this.pos.z);
     const bobAmp = this.moveAmount * (this.sprinting ? 0.045 : 0.022) * (1 - this.adsAmount * 0.7);
     const bobY = Math.abs(Math.sin(this.bobPhase)) * bobAmp - bobAmp * 0.5;
     const bobX = Math.cos(this.bobPhase) * bobAmp * 0.5;
@@ -189,6 +246,6 @@ export class Player {
     cam.rotation.set(
       this.pitch + this.recoilPitch + Math.sin(time * 91) * sh * 0.004 - this.landKick * 0.02,
       this.yaw + this.recoilYaw + Math.sin(time * 77) * sh * 0.004,
-      -(this.leanOffset / 0.44) * 0.24 + Math.sin(this.bobPhase) * bobAmp * 0.12);
+      -(this.leanOffset / 0.44) * 0.24 + Math.sin(this.bobPhase) * bobAmp * 0.12 + (this.vault ? Math.sin(Math.PI * Math.min(1, this.vault.t)) * 0.07 : 0));
   }
 }

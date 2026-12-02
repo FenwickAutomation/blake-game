@@ -97,24 +97,42 @@ export class AudioEngine {
   }
 
   // ---- game sounds -----------------------------------------------------
-  gunshot(kind: 'rifle' = 'rifle', pos?: THREE.Vector3) {
+  /** Layered gunshot: crack + body + tail + low thump, tuned per weapon class. */
+  gunshot(cls: string, suppressed = false, pos?: THREE.Vector3) {
     if (!this.started) return;
-    const o = this.out(pos, 0.5);
-    const r = 0.94 + Math.random() * 0.12;
-    this.burst(o, { dur: 0.05, gain: 1.0, type: 'highpass', f0: 2200 * r, q: 0.5 });              // crack
-    this.burst(o, { dur: 0.16, gain: 1.1, f0: 5200 * r, f1: 500, q: 0.8 });                        // body
-    this.burst(o, { dur: 0.42, gain: 0.5, f0: 1300 * r, f1: 160 });                                // tail
-    this.tone(o, { dur: 0.13, gain: 0.95, f0: 165 * r, f1: 48, type: 'triangle' });                // thump
-    this.burst(o, { t: 0.012, dur: 0.035, gain: 0.25, type: 'bandpass', f0: 3400, q: 5 });         // action
+    //            pitch  body   tail  thump  thumpHz tailLen crack
+    const P: Record<string, number[]> = {
+      ar: [1, 1.1, 0.5, 0.95, 165, 0.42, 1], smg: [1.25, 0.9, 0.35, 0.6, 190, 0.3, 0.9], shotgun: [0.62, 1.5, 0.9, 1.4, 105, 0.7, 0.9],
+      dmr: [0.82, 1.3, 0.7, 1.15, 140, 0.6, 1.1], lmg: [0.88, 1.25, 0.6, 1.1, 150, 0.5, 1], sniper: [0.55, 1.6, 1.0, 1.5, 95, 0.95, 1.2],
+      pistol: [1.35, 0.85, 0.3, 0.6, 210, 0.26, 0.9], revolver: [0.8, 1.35, 0.7, 1.2, 130, 0.6, 1.1], mp: [1.5, 0.75, 0.28, 0.5, 230, 0.22, 0.85],
+    };
+    const [pitch, body, tail, thump, thumpHz, tailLen, crack] = P[cls] ?? P.ar;
+    const r = (0.94 + Math.random() * 0.12) * pitch;
+    if (suppressed) {
+      const o = this.out(pos, 0.12);
+      this.burst(o, { dur: 0.09, gain: 0.5 * body, type: 'bandpass', f0: 1500 * r, f1: 500, q: 0.9 });
+      this.burst(o, { dur: 0.16, gain: 0.22, f0: 900 * r, f1: 200 });
+      this.tone(o, { dur: 0.07, gain: 0.3 * thump, f0: thumpHz * 0.8, f1: 50, type: 'triangle' });
+      this.burst(o, { t: 0.012, dur: 0.04, gain: 0.3, type: 'bandpass', f0: 3200, q: 5 });
+      return;
+    }
+    const o = this.out(pos, 0.5 + tail * 0.25);
+    this.burst(o, { dur: 0.05, gain: crack, type: 'highpass', f0: 2200 * r, q: 0.5 });
+    this.burst(o, { dur: 0.16 + tailLen * 0.1, gain: body, f0: 5200 * r, f1: 500 * pitch, q: 0.8 });
+    this.burst(o, { dur: tailLen, gain: tail, f0: 1300 * r, f1: 160 });
+    this.tone(o, { dur: 0.13 + tailLen * 0.08, gain: Math.min(1.4, thump), f0: thumpHz * (0.95 + Math.random() * 0.1), f1: 48, type: 'triangle' });
+    this.burst(o, { t: 0.012, dur: 0.035, gain: 0.25, type: 'bandpass', f0: 3400, q: 5 });
   }
   dryFire() { if (!this.started) return; const o = this.out(); this.burst(o, { dur: 0.03, gain: 0.3, type: 'bandpass', f0: 2600, q: 6 }); this.tone(o, { dur: 0.03, gain: 0.08, f0: 900, f1: 500, type: 'square' }); }
   /** Reload foley: 'out' = mag release, 'in' = mag seat, 'bolt' = bolt release. */
-  reload(part: 'out' | 'in' | 'bolt' | 'rustle') {
+  reload(part: 'out' | 'in' | 'bolt' | 'rustle' | 'shell' | 'pump') {
     if (!this.started) return;
     const o = this.out();
     if (part === 'out') { this.burst(o, { dur: 0.05, gain: 0.35, type: 'bandpass', f0: 1900, q: 4 }); this.burst(o, { t: 0.05, dur: 0.12, gain: 0.16, type: 'bandpass', f0: 700, f1: 380, q: 2 }); }
     else if (part === 'in') { this.burst(o, { dur: 0.07, gain: 0.3, type: 'bandpass', f0: 900, q: 2 }); this.burst(o, { t: 0.07, dur: 0.045, gain: 0.5, type: 'bandpass', f0: 2300, q: 5 }); this.tone(o, { t: 0.07, dur: 0.05, gain: 0.12, f0: 320, f1: 140 }); }
     else if (part === 'bolt') { this.burst(o, { dur: 0.04, gain: 0.55, type: 'bandpass', f0: 3100, q: 5 }); this.burst(o, { t: 0.03, dur: 0.09, gain: 0.35, type: 'bandpass', f0: 1400, q: 3 }); this.tone(o, { dur: 0.08, gain: 0.16, f0: 520, f1: 210, type: 'triangle' }); }
+    else if (part === 'shell') { this.burst(o, { dur: 0.05, gain: 0.3, type: 'bandpass', f0: 1300, q: 3 }); this.burst(o, { t: 0.06, dur: 0.04, gain: 0.4, type: 'bandpass', f0: 2500, q: 5 }); this.tone(o, { t: 0.06, dur: 0.05, gain: 0.1, f0: 260, f1: 150 }); }
+    else if (part === 'pump') { this.burst(o, { dur: 0.07, gain: 0.5, type: 'bandpass', f0: 1100, q: 2.5 }); this.burst(o, { t: 0.02, dur: 0.05, gain: 0.4, type: 'bandpass', f0: 2600, q: 4 }); this.tone(o, { dur: 0.07, gain: 0.14, f0: 300, f1: 170, type: 'triangle' }); }
     else this.burst(o, { dur: 0.22, gain: 0.07, type: 'bandpass', f0: 1100, f1: 2400, q: 0.8, attack: 0.08 });
   }
   footstep(surf: Surface, loud: number) {
@@ -149,6 +167,9 @@ export class AudioEngine {
     for (const [t, g] of [[0, 0.07], [0.09, 0.04], [0.15, 0.02]]) { this.tone(o, { t, dur: 0.07, gain: g, f0: f }); this.tone(o, { t, dur: 0.05, gain: g * 0.6, f0: f * 1.47 }); }
   }
   hitmarker(head: boolean) { if (!this.started) return; const o = this.out(); this.tone(o, { dur: 0.05, gain: 0.16, f0: head ? 2100 : 1500, type: 'triangle' }); if (head) this.tone(o, { t: 0.04, dur: 0.07, gain: 0.14, f0: 2800, type: 'triangle' }); }
+  melee(hit: boolean) { if (!this.started) return; const o = this.out(); this.burst(o, { dur: 0.14, gain: 0.16, type: 'bandpass', f0: 500, f1: 1800, q: 0.8, attack: 0.05 }); if (hit) { this.burst(o, { t: 0.02, dur: 0.07, gain: 0.6, f0: 900, f1: 200 }); this.tone(o, { t: 0.02, dur: 0.1, gain: 0.4, f0: 130, f1: 60 }); } }
+  hurt(amount: number) { if (!this.started) return; const o = this.out(); const g = Math.min(0.5, 0.2 + amount / 120); this.tone(o, { dur: 0.16, gain: g, f0: 150, f1: 60, type: 'triangle' }); this.burst(o, { dur: 0.1, gain: g * 0.8, f0: 700, f1: 200 }); }
+  vault() { if (!this.started) return; const o = this.out(); this.burst(o, { dur: 0.25, gain: 0.1, type: 'bandpass', f0: 700, f1: 1700, q: 0.7, attack: 0.1 }); this.burst(o, { t: 0.12, dur: 0.06, gain: 0.2, f0: 600, f1: 200 }); }
   flashlight() { if (!this.started) return; this.burst(this.out(), { dur: 0.025, gain: 0.3, type: 'bandpass', f0: 2800, q: 6 }); }
   cloth() { if (!this.started) return; this.burst(this.out(), { dur: 0.18, gain: 0.05, type: 'bandpass', f0: 900, f1: 1800, q: 0.7, attack: 0.06 }); }
   ui(kind: 'hover' | 'click' | 'back' | 'start' | 'complete') {

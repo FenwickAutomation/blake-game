@@ -63,13 +63,14 @@ function holeTexture() {
 
 const MAX_DECALS = 220, MAX_CASINGS = 40, MAX_TRACERS = 24;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1), _down = new THREE.Vector3(0, -1, 0);
-interface Casing { p: THREE.Vector3; v: THREE.Vector3; rot: THREE.Euler; spin: THREE.Vector3; life: number; floor: number; surf: Surface; bounced: number }
+interface Casing { kind: number; p: THREE.Vector3; v: THREE.Vector3; rot: THREE.Euler; spin: THREE.Vector3; life: number; floor: number; surf: Surface; bounced: number }
 interface Tracer { mesh: THREE.Mesh; from: THREE.Vector3; dir: THREE.Vector3; dist: number; t: number }
 
 export class Fx {
   private dust = new Particles(false); private sparks = new Particles(true);
   private decals: THREE.InstancedMesh; private decalI = 0; private decalN = 0;
-  private casingMesh: THREE.InstancedMesh; private casings: Casing[] = [];
+  private casingMeshes: THREE.InstancedMesh[] = []; private casings: Casing[] = [];
+  private laserDot: THREE.Sprite;
   private tracers: Tracer[] = [];
   private muzzleLight = new THREE.PointLight(0xffb060, 0, 14, 1.6); private muzzleT = 0;
 
@@ -77,22 +78,25 @@ export class Fx {
     scene.add(this.dust.points, this.sparks.points, this.muzzleLight);
     this.decals = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: holeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: 0.9 }), MAX_DECALS);
     this.decals.count = 0; this.decals.frustumCulled = false; this.decals.receiveShadow = true; scene.add(this.decals);
-    const brass = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 1, roughness: 0.35 });
-    this.casingMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0048, 0.0052, 0.044, 8), brass, MAX_CASINGS);
-    this.casingMesh.count = 0; this.casingMesh.frustumCulled = false; this.casingMesh.castShadow = true; scene.add(this.casingMesh);
+    const brass = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 1, roughness: 0.35 }), shell = new THREE.MeshStandardMaterial({ color: 0xa3261c, metalness: 0.1, roughness: 0.6 });
+    for (const [geo, mat] of [[new THREE.CylinderGeometry(0.0048, 0.0052, 0.044, 8), brass], [new THREE.CylinderGeometry(0.0048, 0.0048, 0.02, 8), brass], [new THREE.CylinderGeometry(0.0095, 0.0095, 0.062, 10), shell]] as [THREE.BufferGeometry, THREE.Material][]) {
+      const m = new THREE.InstancedMesh(geo, mat, MAX_CASINGS); m.count = 0; m.frustumCulled = false; m.castShadow = true; scene.add(m); this.casingMeshes.push(m);
+    }
+    const dc = document.createElement('canvas'); dc.width = dc.height = 64; const dg = dc.getContext('2d')!; const gr = dg.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, '#fff'); gr.addColorStop(0.25, 'rgba(255,255,255,.8)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); dg.fillStyle = gr; dg.fillRect(0, 0, 64, 64);
+    this.laserDot = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(dc), blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, transparent: true })); this.laserDot.visible = false; scene.add(this.laserDot);
     const tg = new THREE.BoxGeometry(0.014, 0.014, 1).translate(0, 0, 0.5);
     const tm = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5, 1.6), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
     for (let i = 0; i < MAX_TRACERS; i++) { const mesh = new THREE.Mesh(tg, tm); mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh); this.tracers.push({ mesh, from: new THREE.Vector3(), dir: new THREE.Vector3(), dist: 0, t: -1 }); }
   }
   resize(h: number, fov: number) { const s = h / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)); this.dust.setScale(s); this.sparks.setScale(s); }
 
-  muzzle(pos: THREE.Vector3) { this.muzzleLight.position.copy(pos); this.muzzleLight.intensity = 28; this.muzzleT = 0.05; }
+  muzzle(pos: THREE.Vector3, power = 1) { this.muzzleLight.position.copy(pos); this.muzzleLight.intensity = 28 * power; this.muzzleT = 0.05; }
   tracer(from: THREE.Vector3, to: THREE.Vector3) {
     const t = this.tracers.find((x) => x.t < 0); if (!t) return;
     t.from.copy(from); t.dir.copy(to).sub(from); t.dist = t.dir.length(); if (t.dist < 3) return; t.dir.divideScalar(t.dist); t.t = 0;
     t.mesh.quaternion.setFromUnitVectors(_z, t.dir);
   }
-  impact(point: THREE.Vector3, normal: THREE.Vector3, surf: Surface, decal = true) {
+  impact(point: THREE.Vector3, normal: THREE.Vector3, surf: Surface, decal = true, sound = true) {
     if (decal) {
       _q.setFromUnitVectors(_z, normal); _q2.setFromAxisAngle(_z, Math.random() * 6.28); _q.multiply(_q2);
       const sz = 0.075 + Math.random() * 0.035; _s.set(sz, sz, sz);
@@ -111,7 +115,7 @@ export class Fx {
     // sparks
     const ns = surf === 'metal' ? 12 : surf === 'concrete' || surf === 'asphalt' ? 3 : 0;
     for (let i = 0; i < ns; i++) { _v.copy(normal).multiplyScalar(2 + Math.random() * 5); _v.x += rnd(5); _v.y += rnd(5); _v.z += rnd(5); this.sparks.emit(point, _v, 0.12 + Math.random() * 0.25, 0.012 + Math.random() * 0.012, 6, 3.4, 1, 1, 9.8, 1.5); }
-    this.audio.impact(surf, point);
+    if (sound) this.audio.impact(surf, point);
   }
   /** Bright ring of sparks for steel targets. */
   steelHit(point: THREE.Vector3, normal: THREE.Vector3) {
@@ -119,10 +123,15 @@ export class Fx {
     for (let i = 0; i < 16; i++) { _v.copy(normal).multiplyScalar(1.5 + Math.random() * 4); _v.x += rnd(6); _v.y += rnd(6); _v.z += rnd(6); this.sparks.emit(point, _v, 0.1 + Math.random() * 0.22, 0.012 + Math.random() * 0.014, 7, 4, 1.2, 1, 9.8, 1.5); }
     _v.copy(normal).multiplyScalar(0.5); this.dust.emit(point, _v, 0.4, 0.08, 0.7, 0.7, 0.7, 0.25, 0, 3, 0.4);
   }
-  casing(pos: THREE.Vector3, vel: THREE.Vector3, level: Level) {
+  /** Laser dot on whatever the barrel points at. Pass null to hide. */
+  laser(point: THREE.Vector3 | null, color = 0xff2a2a, dist = 1) {
+    this.laserDot.visible = !!point; if (!point) return;
+    this.laserDot.position.copy(point); this.laserDot.material.color.setHex(color).multiplyScalar(4); this.laserDot.scale.setScalar(0.012 + dist * 0.0045);
+  }
+  casing(pos: THREE.Vector3, vel: THREE.Vector3, level: Level, kind: 'rifle' | 'pistol' | 'shell' = 'rifle') {
     if (this.casings.length >= MAX_CASINGS) this.casings.shift();
     const h = level.raycast(pos, _down, 6);
-    this.casings.push({ p: pos.clone(), v: vel.clone(), rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6), spin: new THREE.Vector3((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30), life: 6, floor: h ? h.point.y : -100, surf: h ? h.surf : 'concrete', bounced: 0 });
+    this.casings.push({ kind: kind === 'rifle' ? 0 : kind === 'pistol' ? 1 : 2, p: pos.clone(), v: vel.clone(), rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6), spin: new THREE.Vector3((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30), life: 6, floor: h ? h.point.y : -100, surf: h ? h.surf : 'concrete', bounced: 0 });
   }
   update(dt: number) {
     this.dust.update(dt); this.sparks.update(dt);
@@ -134,7 +143,7 @@ export class Fx {
       if (tail >= t.dist) { t.t = -1; t.mesh.visible = false; continue; }
       t.mesh.visible = true; t.mesh.position.copy(t.from).addScaledVector(t.dir, tail); t.mesh.scale.set(1, 1, Math.min(head, t.dist) - tail);
     }
-    let i = 0;
+    const counts = [0, 0, 0];
     for (const c of this.casings) {
       c.life -= dt;
       if (c.bounced < 3) {
@@ -148,10 +157,10 @@ export class Fx {
         }
       }
       const sc = c.life < 0.5 ? Math.max(0.001, c.life * 2) : 1;
-      _m.compose(c.p, _q.setFromEuler(c.rot), _s.set(sc, sc, sc)); this.casingMesh.setMatrixAt(i++, _m);
+      _m.compose(c.p, _q.setFromEuler(c.rot), _s.set(sc, sc, sc)); this.casingMeshes[c.kind].setMatrixAt(counts[c.kind]++, _m);
     }
     this.casings = this.casings.filter((c) => c.life > 0);
-    this.casingMesh.count = i; this.casingMesh.instanceMatrix.needsUpdate = true;
+    this.casingMeshes.forEach((m, k) => { m.count = counts[k]; m.instanceMatrix.needsUpdate = true; });
   }
   clear() { this.decalN = this.decalI = 0; this.decals.count = 0; this.casings = []; }
 }

@@ -31,25 +31,7 @@
     </section>
 
     <!-- In-game HUD -->
-    <section id="hud" class="screen">
-      <div id="fps"></div>
-      <div id="compass"><div id="compass-strip"></div><i></i></div>
-      <div id="course"><span class="lbl">KILLHOUSE</span><b id="course-time">00:00.00</b><span class="sep"></span><span class="lbl">TARGETS</span><b id="course-targets">0/12</b><span class="sep"></span><span class="lbl">BEST</span><b id="course-best">--</b></div>
-      <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="c"></i></div>
-      <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
-      <div id="banner"><h2 id="banner-title"></h2><p id="banner-sub"></p></div>
-      <div id="hint"></div>
-      <div id="vitals">
-        <div class="stance"><span id="lean-l">◀</span><span id="stance">STANDING</span><span id="lean-r">▶</span></div>
-        <div class="hp"><svg viewBox="0 0 24 24"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z" fill="currentColor"/></svg><b id="hp">100</b><div class="hpbar"><i id="hp-bar"></i></div></div>
-      </div>
-      <div id="ammo">
-        <div class="wname" id="wname">MK-18 CARBINE</div>
-        <div class="count"><b id="ammo-mag">30</b><span>/</span><span id="ammo-res">150</span></div>
-        <div class="mode"><span>AUTO</span><span id="reload-tip">[R] RELOAD</span></div>
-      </div>
-      <div id="controls-card"></div>
-    </section>
+    <section id="hud" class="screen"></section>
 
     <!-- Pause -->
     <section id="pause" class="screen">
@@ -59,6 +41,14 @@
         <nav id="pause-menu"></nav>
         <aside id="pause-panel" class="panel"></aside>
       </div>
+    </section>
+    <!-- Loadout -->
+    <section id="loadout" class="screen">
+      <div class="lo-bg"></div>
+      <header class="lo-head"><button id="lo-back" class="btn ghost">◀ BACK</button><h2>LOADOUT</h2><span>Changes are saved automatically and used the next time you deploy or restart.</span></header>
+      <div class="lo-left"><div class="tabs" id="lo-tabs"></div><div id="lo-list"></div></div>
+      <div class="lo-mid"><div class="lo-title"><em id="lo-role"></em><h3 id="lo-name"></h3><p id="lo-desc"></p></div><div id="lo-view"></div><div class="lo-hint">DRAG TO ROTATE</div></div>
+      <div class="lo-right"><h4>PERFORMANCE</h4><div id="lo-stats"></div><h4>ATTACHMENTS</h4><div id="lo-att"></div></div>
     </section>
     <div id="fade"></div>
   </div>

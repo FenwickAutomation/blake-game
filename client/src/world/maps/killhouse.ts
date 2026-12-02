@@ -67,7 +67,7 @@ export function buildKillhouse(b: LevelBuilder) {
   b.slab('concreteFloor', X0 - 0.3, -0.2, Z0 - 0.3, X1 + 0.3, 0.03, Z1 + 0.3);
   const W: MatName = 'plywood';
   // outer walls (door = 1.2 wide x 2.1; window = sill 1.0 to 2.0)
-  b.wall(W, X0, Z1, X1, Z1, 0, WALL_H, T, [{ at: 4, width: 1.2 }, { at: 14, width: 1.6, bottom: 1.0, top: 2.0 }]);
+  b.wall(W, X0, Z1, X1, Z1, 0, WALL_H, T, [{ at: 4, width: 1.2 }, { at: 16.6, width: 1.8, bottom: 0.95, top: 2.1 }]);
   b.wall(W, X0, Z0, X1, Z0, 0, WALL_H, T, [{ at: 16, width: 1.2 }]);
   b.wall(W, X0, Z1, X0, Z0, 0, WALL_H, T, [{ at: 9, width: 1.6, bottom: 1.0, top: 2.0 }]);
   b.wall(W, X1, Z1, X1, Z0, 0, WALL_H, T, [{ at: 6, width: 1.2 }]);

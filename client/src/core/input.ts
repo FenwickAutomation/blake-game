@@ -4,35 +4,37 @@ import { settings, type Action } from './settings';
 export class Input {
   private down = new Set<string>();
   private pressed = new Set<string>();
-  mouseDX = 0; mouseDY = 0; wheel = 0;
+  mouseDX = 0; mouseDY = 0;
   locked = false; private ignoreUntil = 0;
-  onLockChange: (locked: boolean) => void = () => {};
+  /** While set, the next key / mouse button / wheel is reported here instead of the game (used by the key-bind screen). */
+  capture: ((code: string) => void) | null = null;
 
   constructor(private el: HTMLElement) {
+    const grab = (code: string, e: Event) => { if (!this.capture) return false; e.preventDefault(); e.stopPropagation(); const c = this.capture; this.capture = null; c(code); return true; };
     addEventListener('keydown', (e) => {
-      if (this.locked && (e.code === 'Tab' || e.code === 'Space' || e.ctrlKey || e.code.startsWith('Alt'))) e.preventDefault();
+      if (grab(e.code, e)) return;
+      if (this.locked && (e.code === 'Tab' || e.code === 'Space' || e.ctrlKey || e.code.startsWith('Alt') || e.code.startsWith('F') && e.code.length <= 3 && e.code !== 'F11' && e.code !== 'F12' && e.code !== 'F5')) e.preventDefault();
       if (!e.repeat) { this.down.add(e.code); this.pressed.add(e.code); }
-    });
+    }, true);
     addEventListener('keyup', (e) => this.down.delete(e.code));
-    addEventListener('mousedown', (e) => { if (!this.locked) return; const c = 'Mouse' + e.button; this.down.add(c); this.pressed.add(c); });
+    addEventListener('mousedown', (e) => { if (grab('Mouse' + e.button, e)) return; if (!this.locked) return; const c = 'Mouse' + e.button; this.down.add(c); this.pressed.add(c); }, true);
     addEventListener('mouseup', (e) => this.down.delete('Mouse' + e.button));
     addEventListener('mousemove', (e) => {
       if (!this.locked || performance.now() < this.ignoreUntil) return;
-      // Ignore the rare huge spikes some browsers report on pointer lock.
+      // Browsers can report bogus jumps, especially right after capturing the mouse.
       const lim = performance.now() < this.ignoreUntil + 1200 ? 70 : 600;
       if (Math.abs(e.movementX) > lim || Math.abs(e.movementY) > lim) return;
       this.mouseDX += e.movementX; this.mouseDY += e.movementY;
     });
-    addEventListener('wheel', (e) => { if (this.locked) this.wheel += Math.sign(e.deltaY); }, { passive: true });
+    addEventListener('wheel', (e) => { const code = e.deltaY > 0 ? 'WheelDown' : 'WheelUp'; if (grab(code, e)) return; if (this.locked) this.pressed.add(code); }, { passive: false, capture: true });
     addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('blur', () => this.down.clear());
-    // Ctrl+W / Ctrl+S etc. would close or save the page while sprinting: warn before leaving mid-game.
+    // Ctrl+W etc. could close the page while sprinting: ask before leaving mid-game.
     addEventListener('beforeunload', (e) => { if (this.locked) { e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('pointerlockchange', () => {
       this.locked = document.pointerLockElement === this.el;
-      this.ignoreUntil = performance.now() + 180; // browsers can report a bogus jump right after capture
+      this.ignoreUntil = performance.now() + 180;
       if (!this.locked) this.down.clear();
-      this.onLockChange(this.locked);
     });
   }
   lock() {
@@ -46,5 +48,5 @@ export class Input {
   held(a: Action) { return this.down.has(settings.binds[a]); }
   hit(a: Action) { return this.pressed.has(settings.binds[a]); }
   keyHit(code: string) { return this.pressed.has(code); }
-  endFrame() { this.pressed.clear(); this.mouseDX = 0; this.mouseDY = 0; this.wheel = 0; }
+  endFrame() { this.pressed.clear(); this.mouseDX = 0; this.mouseDY = 0; }
 }
