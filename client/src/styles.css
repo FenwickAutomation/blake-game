@@ -166,6 +166,7 @@ kbd { font-family:var(--head); font-weight:600; font-size:12px; letter-spacing:.
 #end-sub { font-family:var(--head); letter-spacing:.24em; color:#d5d8dc; margin:8px 0 4px; } #end-mvp { font-family:var(--head); letter-spacing:.2em; font-size:13px; color:var(--muted); margin-bottom:10px; } #end-mvp b { color:var(--accent); }
 #end-table { font-family:var(--head); text-align:left; } .end-btns { display:flex; gap:10px; margin-top:18px; } .end-btns .btn { flex:1; margin:0; padding:12px; font-size:15px; }
 
+.mcard.off { opacity:.35; cursor:default; }
 /* settings extras */
 .tabs { display:flex; gap:4px; margin-bottom:6px; border-bottom:1px solid var(--line); } .tabs button { padding:9px 14px; font-family:var(--head); font-weight:600; letter-spacing:.2em; font-size:13px; color:#9aa0a8; border-bottom:2px solid transparent; margin-bottom:-1px; transition:color .15s; }
 .tabs button:hover { color:#fff; } .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }

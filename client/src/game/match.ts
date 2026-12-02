@@ -33,12 +33,14 @@ export class Match {
   time = 0; all: Combatant[] = []; bots: Bot[] = []; me: PlayerCombatant;
   teamScore = [0, 0]; frozen = false; ended: MatchResult | null = null;
   private contacts: ({ pos: THREE.Vector3; time: number } | null)[] = [null, null];
+  /** Brief protection after (re)spawning: can't be hurt or targeted until it runs out or they shoot. */
+  private shield = new Map<number, number>();
+  isProtected(c: Combatant) { return (this.shield.get(c.id) ?? 0) > this.time; }
   private clock = 0; private limit = 20;
   // bomb mode
   round = 0; private phase: 'prep' | 'live' | 'planted' | 'over' = 'live'; private phaseT = 0; attackTeam = 0; private attackSite = 0;
   bomb = { planted: false, pos: new THREE.Vector3(), timer: 0, progress: 0, action: '' as '' | 'plant' | 'defuse', lastT: -9, by: null as Combatant | null, beepT: 0 };
   private pushPoint: THREE.Vector3[] = [new THREE.Vector3(), new THREE.Vector3()]; private pushT = -99; private roam = new Map<number, THREE.Vector3>(); private guard = new Map<number, THREE.Vector3>();
-  private lightCache = new Map<number, { t: number; v: number }>();
 
   constructor(public cfg: MatchConfig, private d: MatchDeps) {
     this.me = new PlayerCombatant(d.player); this.all.push(this.me);
@@ -68,12 +70,14 @@ export class Match {
     for (const p of list) {
       let near = 1e9; for (const o of this.all) if (o.alive && o !== c && this.enemies(c, o)) near = Math.min(near, o.pos.distanceTo(p));
       let score = Math.min(near, 30) + Math.random() * 4; for (const u of used) if (u.distanceToSquared(p) < 1) score -= 100;
+      const head = _b.set(p.x, p.y + 1.5, p.z); for (const o of this.all) if (o.alive && o !== c && this.enemies(c, o) && o.pos.distanceTo(p) < 45 && this.d.level.clear(head, o.eye(_a))) { score -= 18; break; } // never appear in an enemy's sights
       if (score > bs) { bs = score; best = p; }
     }
     used.push(best); return best;
   }
   private spawn(c: Combatant, used: THREE.Vector3[]) {
     const p = this.spawnPoint(c, used), face = this.cfg.mode === 'bomb' ? this.d.level.data.sites[this.attackSite].center : _a.set(2, 0, -2);
+    this.shield.set(c.id, this.time + (this.cfg.mode === 'bomb' ? 0 : 3.5));
     if (c.isPlayer) { this.me.dead = false; this.d.player.spawn(p, Math.atan2(-(face.x - p.x), -(face.z - p.z))); this.d.onPlayerSpawn(); }
     else (c as Bot).spawn(p, face);
   }
@@ -99,13 +103,13 @@ export class Match {
   // ------------------------------------------------------------------ shooting + damage
   /** Fire one or more bullets. Handles walls, penetration, hits, effects and sound. */
   shoot(shooter: Combatant, origin: THREE.Vector3, dirs: THREE.Vector3[], def: WeaponDef, muzzle: THREE.Vector3, suppressed: boolean) {
-    const { level, fx, audio, hud } = this.d, isMe = shooter.isPlayer;
+    const { level, fx, audio, hud } = this.d, isMe = shooter.isPlayer; this.shield.delete(shooter.id);
     this.sound(origin, suppressed ? 14 : 60, shooter);
     if (!isMe) { const cam = this.d.camera.position; if (cam.distanceTo(muzzle) < 90) audio.gunshot(def.cls, suppressed, muzzle, !level.clear(cam, muzzle)); fx.muzzle(muzzle, 0.7); }
     dirs.forEach((dir, i) => {
       let o = origin.clone(), travelled = 0, power = 1, first: THREE.Vector3 | null = null;
       for (let pass = 0; pass < 3; pass++) {
-        const wall = level.raycast(o, dir, 300), max = wall ? wall.dist : 300;
+        const wall = level.raycast(o, dir, 300), max = wall ? wall.dist : 300; level.shootGlass(o, dir, max);
         let hit: Combatant | null = null, hd = max, part = 'body';
         for (const c of this.all) {
           if (!c.alive || c === shooter || !this.enemies(shooter, c)) continue;
@@ -141,7 +145,7 @@ export class Match {
   }
   /** Apply damage to anyone, from anyone. */
   hurt(victim: Combatant, amount: number, attacker: Combatant | null, head: boolean, from: THREE.Vector3 | null, weaponId: string) {
-    if (!victim.alive || this.phase === 'over' && this.cfg.mode === 'bomb') return;
+    if (!victim.alive || this.phase === 'over' && this.cfg.mode === 'bomb' || this.isProtected(victim)) return;
     let dead: boolean;
     if (victim.isPlayer) { const p = this.d.player, before = p.health; p.takeDamage(amount, from); amount = before - p.health; dead = p.health <= 0; }
     else { const b = victim as Bot, before = b.health; dead = b.takeDamage(amount); amount = before - b.health; b.onDamaged(attacker, from, amount); }
@@ -166,11 +170,8 @@ export class Match {
     this.sound(b.pos, 3 + loud * 13, b);
     const cam = this.d.camera.position, d = cam.distanceTo(b.pos); if (d < 26) this.d.audio.footstep(b.pos.y > 1 ? 'metal' : 'concrete', loud * 1.5, b.pos, !this.d.level.clear(cam, b.chest(_a)));
   }
-  /** How well lit a spot is (1 = daylight, lower under a roof). */
-  lightAt(p: THREE.Vector3) {
-    const k = Math.round(p.x) + Math.round(p.z) * 1000 + Math.round(p.y) * 1e6, c = this.lightCache.get(k); if (c && this.time - c.t < 20) return c.v;
-    const v = this.d.level.raycast(_b.set(p.x, p.y + 1.7, p.z), UP, 8) ? 0.62 : 1; this.lightCache.set(k, { t: this.time, v }); return v;
-  }
+  /** How well lit a spot is (1 = daylight, lower in dark rooms). */
+  lightAt(p: THREE.Vector3) { return 0.45 + this.d.level.light(p) * 0.55; }
   share(b: Bot, e: Combatant) { if (this.cfg.mode !== 'ffa') this.contacts[b.team] = { pos: e.pos.clone(), time: this.time }; }
   sharedContact(b: Bot) { return this.cfg.mode === 'ffa' ? null : this.contacts[b.team]; }
   clearContact(b: Bot) { if (this.cfg.mode !== 'ffa') this.contacts[b.team] = null; }
@@ -196,13 +197,13 @@ export class Match {
     }
     if (attacking) {
       let planter: Bot | null = null, nd = 1e9; for (const o of this.bots) if (o.alive && o.team === b.team) { const dd = o.pos.distanceTo(site.center) + (o.personality === 'sniper' ? 12 : 0); if (dd < nd) { nd = dd; planter = o; } }
-      if (planter === b) return { pos: this.guardSpot(b, site.center, 1.2), hold: false, action: b.pos.distanceTo(site.center) < 3.2 ? 'plant' : undefined };
-      return { pos: this.guardSpot(b, site.center, 4.5), hold: b.pos.distanceTo(site.center) < 6, look: site.center };
+      if (planter === b) return { pos: this.guardSpot(b, site.center, 1.2), hold: false, action: b.pos.distanceTo(site.center) < 3.2 ? 'plant' : undefined, quiet: b.pos.distanceTo(site.center) < 16 && b.pos.distanceTo(site.center) > 3.2 };
+      return { pos: this.guardSpot(b, site.center, 4.5), hold: b.pos.distanceTo(site.center) < 6, look: site.center, quiet: b.pos.distanceTo(site.center) < 16 };
     }
     // defenders: anchors split between the two sites, rushers roam between them
     const mySite = lv.sites[b.id % lv.sites.length];
-    if (b.personality === 'rusher') { let r = this.roam.get(b.id); if (!r || r.distanceTo(b.pos) < 1.5) { r = this.spot(lv.sites[Math.floor(Math.random() * lv.sites.length)].center, 5); this.roam.set(b.id, r); } return { pos: r, hold: false, quiet: true }; }
-    return { pos: this.guardSpot(b, mySite.center, 3), hold: true, look: lv.spawns.t0[0] };
+    if (b.personality === 'rusher') { let r = this.roam.get(b.id); if (!r || r.distanceTo(b.pos) < 1.5) { r = this.spot(lv.sites[Math.floor(Math.random() * lv.sites.length)].center, 5); this.roam.set(b.id, r); } return { pos: r, hold: false, quiet: true, leash: 20 }; }
+    return { pos: this.guardSpot(b, mySite.center, 3), hold: true, look: lv.spawns.t0[0], leash: 11 };
   }
   private guardSpot(b: Bot, around: THREE.Vector3, r: number) { const k = b.id; let g = this.guard.get(k); if (!g || g.distanceTo(around) > r * 1.8 + 1) { g = this.spot(around, r); this.guard.set(k, g); } return g; }
   /** Called while someone is busy planting or defusing. */

@@ -2,14 +2,7 @@
 import * as THREE from 'three';
 import type { LevelBuilder } from '../builder';
 import type { MatName } from '../materials';
-
-export const KILLHOUSE_INFO = {
-  id: 'compound', name: 'Training Compound', subtitle: 'Live-fire killhouse · Daytime',
-  models: ['wooden_crate_02', 'Barrel_01', 'concrete_road_barrier', 'old_tyre', 'metal_jerrycan', 'wooden_military_crate', 'ammo_box'],
-  hdr: '/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr',
-  sky: '/hdri/kloofendal_48d_partly_cloudy_puresky_bg.jpg',
-  sunDir: new THREE.Vector3(0.553, 0.743, 0.377),
-};
+import type { MapDef } from './index';
 
 function sign(text: string, w: number, h: number, bg = '#1d2126', fg = '#f2efe6', stripe = '#ffb238') {
   const c = document.createElement('canvas'); c.width = 512; c.height = Math.round(512 * h / w);
@@ -147,11 +140,22 @@ export function buildKillhouse(b: LevelBuilder) {
   for (const [x, z] of [[-20.8, 14.8], [20.8, 14.8], [20.8, -14.8], [-9.9, 14.9]]) {
     b.box('steelDark', x, 3.2, z, 0.14, 6.4, 0.14); b.box('steelDark', x - Math.sign(x) * 0.4, 6.35, z - Math.sign(z) * 0.4, 0.9, 0.1, 0.9, { collide: false, rotY: Math.PI / 4 });
   }
+  b.light(-2, 2.8, -7.6, { intensity: 11, range: 9 }); b.light(8, 2.8, -8, { intensity: 11, range: 9, flicker: true }); b.light(-16.2, 2.93, 10.6, { intensity: 9, range: 8 });
   b.spawn.pos.set(-7.5, 0, 12.2); b.spawn.yaw = 0.35;
   // ---- game mode data -------------------------------------------------------
-  b.spawnAt('t0', [[-7.5, 12.4], [-5.8, 13.6], [-9.2, 13.6], [-6.4, 11.2], [-3.6, 13.2], [-8.6, 10.2]]);
-  b.spawnAt('t1', [[19.2, 6.6], [17.6, 8.2], [19.6, 9.6], [18.2, 11], [16.6, 6], [19.4, 4]]);
+  // the two teams start in opposite corners with the killhouse between them (no line of sight)
+  b.spawnAt('t0', [[-19.4, 14.4], [-17.4, 14.6], [-15.4, 14.4], [-13.4, 14.6], [-18.4, 11.2], [-14.4, 11.2]]);
+  b.spawnAt('t1', [[5, -14.3], [7, -14.7], [9, -14.3], [11, -14.7], [13, -14.3], [3, -14.7]]);
   b.spawnAt('def', [[-4.4, -8.6], [-3.2, -5.2], [10.6, -6.2], [12.4, -9.4], [5, -9], [0.4, -7]], 0.03);
   b.spawnAt('ffa', [[-7.5, 12.4], [19.2, 8], [-19, 11], [-16.2, -6], [18.4, -3], [8, 13.6], [-8.4, -13.6], [10.8, 2.6], [-3.4, -0.4], [5, -8.6], [-4.2, -6.2], [16.6, 13.4]]);
   b.site('A', -5.8, -11.8, -2.3, -6.6, 0.03); b.site('B', 8.6, -11.8, 13.8, -4.3, 0.03);
 }
+
+export const COMPOUND: MapDef = {
+  id: 'compound', name: 'TRAINING COMPOUND', subtitle: 'Live-fire killhouse · Daytime', blurb: 'A walled training yard with a firing range and a plywood killhouse. Small and fast.',
+  models: ['wooden_crate_02', 'Barrel_01', 'concrete_road_barrier', 'old_tyre', 'metal_jerrycan', 'wooden_military_crate', 'ammo_box'],
+  hdr: '/hdri/kloofendal_48d_partly_cloudy_puresky_1k.hdr', sky: '/hdri/kloofendal_48d_partly_cloudy_puresky_bg.jpg',
+  sunDir: new THREE.Vector3(0.553, 0.743, 0.377), sunColor: 0xfff1dc, sunIntensity: 3.6, envIntensity: 0.75, fill: 1.25, fog: [0xaebfd0, 0.006],
+  grade: { contrast: 0.08, saturation: -0.08, brightness: -0.01 }, training: true, build: buildKillhouse,
+  menuShots: [[[-6.5, 1.6, 14.6], [-3.5, 1.75, 13.6], [2.5, 2.2, 5]], [[2.6, 5.0, 6.5], [2.2, 5.0, 2.5], [9, 0.2, -5]], [[-17.6, 1.45, 12.4], [-15.8, 1.45, 10.4], [-16, 1.1, -12]], [[11.8, 1.5, -6.6], [8.4, 1.5, -7.4], [3, 1.2, -10.5]]],
+};

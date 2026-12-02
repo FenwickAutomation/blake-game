@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 
 /** Loads and caches textures, models and skies, reporting overall progress. */
 export class Assets {
@@ -9,13 +10,18 @@ export class Assets {
   private texLoader = new THREE.TextureLoader(this.manager);
   private gltfLoader = new GLTFLoader(this.manager).setMeshoptDecoder(MeshoptDecoder);
   private hdrLoader = new HDRLoader(this.manager);
+  private ktx = new KTX2Loader(this.manager).setTranscoderPath('/basis/');
+  private ktxCache = new Map<string, Promise<THREE.Texture>>();
   private tex = new Map<string, THREE.Texture>();
   private models = new Map<string, THREE.Object3D>();
   onProgress: (fraction: number) => void = () => {};
   maxAniso = 4;
   private pending: Promise<void>[] = [];
 
-  constructor() {
+  constructor(renderer: THREE.WebGLRenderer) {
+    this.ktx.detectSupport(renderer);
+    // ?rawtex=1 decodes textures to plain RGBA (slower to load, but needed for software renderers used in testing)
+    if (new URLSearchParams(location.search).has('rawtex')) (this.ktx as any).workerConfig = { astcSupported: false, astcHDRSupported: false, etc1Supported: false, etc2Supported: false, dxtSupported: false, bptcSupported: false, pvrtcSupported: false };
     this.manager.onProgress = (_u, loaded, total) => this.onProgress(total ? loaded / total : 1);
   }
   texture(url: string, srgb: boolean): THREE.Texture {
@@ -31,6 +37,15 @@ export class Assets {
       this.tex.set(key, t);
     }
     return t;
+  }
+  /** GPU-compressed texture (KTX2). Resolves when ready; tracked by settled(). */
+  compressed(url: string): Promise<THREE.Texture> {
+    let p = this.ktxCache.get(url);
+    if (!p) {
+      p = this.ktx.loadAsync(url).then((t) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = this.maxAniso; t.needsUpdate = true; return t as THREE.Texture; });
+      this.ktxCache.set(url, p); this.pending.push(p.then(() => {}, (e) => console.warn('Texture failed', url, e)));
+    }
+    return p;
   }
   async loadModels(names: string[]) {
     await Promise.all(names.filter((n) => !this.models.has(n)).map(async (n) => {

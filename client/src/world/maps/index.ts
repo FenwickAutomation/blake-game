@@ -1,0 +1,19 @@
+import type * as THREE from 'three';
+import type { LevelBuilder } from '../builder';
+import { COMPOUND } from './killhouse';
+import { HOUSE } from './house';
+
+export interface MapDef {
+  id: string; name: string; subtitle: string; blurb: string;
+  models: string[]; hdr: string; sky: string;
+  sunDir: THREE.Vector3; sunColor: number; sunIntensity: number; envIntensity: number; fill: number; fog: [number, number];
+  /** Colour grade for this map's mood. */
+  grade: { contrast: number; saturation: number; brightness: number };
+  /** Has shooting targets for Training mode. */
+  training: boolean;
+  build: (b: LevelBuilder) => void;
+  /** Title-screen camera moves: [from, to, lookAt]. */
+  menuShots: [number[], number[], number[]][];
+}
+export const MAPS: Record<string, MapDef> = { house: HOUSE, compound: COMPOUND };
+export const MAP_ORDER = ['house', 'compound'];

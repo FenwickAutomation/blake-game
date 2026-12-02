@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { WeaponDef, Attachments } from '../../../shared/weapons';
 import { buildWeapon, flashTexture } from './gunModels';
+import { patchBake } from '../world/materials';
 
 export type HitPart = 'head' | 'body' | 'legs';
 export interface OperatorPose { speed: number; crouch: number; aimPitch: number; lean: number; alert: number; moving: boolean }
@@ -13,11 +14,10 @@ const PALETTES = [
   { cloth: 0x2c3644, vest: 0x191d23, helmet: 0x1f242b, accent: 0x3d9bff, skin: 0x2a2d31 },
   { cloth: 0x6f6148, vest: 0x3a3a2c, helmet: 0x4b4737, accent: 0xff8a2b, skin: 0x2a2d31 },
 ];
-const matCache = new Map<string, THREE.MeshStandardMaterial>();
+let LIGHT: { value: THREE.Vector2 } = { value: new THREE.Vector2(1, 0) };
+/** Each operator gets its own materials so it can be lit by the room it is standing in. */
 function mat(color: number, rough = 0.9, metal = 0, emissive = 0) {
-  const k = `${color}|${rough}|${metal}|${emissive}`; let m = matCache.get(k);
-  if (!m) { m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive: emissive ? color : 0, emissiveIntensity: emissive }); matCache.set(k, m); }
-  return m;
+  return patchBake(new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive: emissive ? color : 0, emissiveIntensity: emissive }), LIGHT) as THREE.MeshStandardMaterial;
 }
 const rb = (w: number, h: number, d: number, r = 0.02) => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
 /** Capsule stretched between two points. */
@@ -47,8 +47,11 @@ export class Operator {
   dead = false; private deathT = 0; private fallAxis = new THREE.Vector3(1, 0, 0); private limp = [0, 0, 0, 0, 0, 0].map(() => Math.random() - 0.5);
   private crouch = 0; private lean = 0; private alert = 0; private pitch = 0;
   marker: THREE.Sprite | null = null;
+  /** Baked light at this operator's position (set by the owner every so often). */
+  light = { value: new THREE.Vector2(1, 0) };
 
   constructor(team: number, weapon: WeaponDef, att: Attachments, variant = 0) {
+    LIGHT = this.light;
     const P = PALETTES[team], cloth = mat(P.cloth), vest = mat(P.vest, 0.85), helm = mat(P.helmet, 0.7, 0.1), accent = mat(P.accent, 0.6, 0, 0.55), glove = mat(P.skin, 0.9), boot = mat(0x131416, 0.8), glass = mat(0x0a0d12, 0.15, 0.6), pad = mat(0x101113, 0.7);
     const { hips, spine, head, aim, thigh, shin } = this;
     this.root.add(hips); hips.position.y = 0.95; hips.add(spine);

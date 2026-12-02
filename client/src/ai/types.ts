@@ -3,7 +3,7 @@ import type * as THREE from 'three';
 export type Difficulty = 'recruit' | 'regular' | 'veteran' | 'elite';
 export type Personality = 'rusher' | 'anchor' | 'sniper';
 export type ModeId = 'training' | 'tdm' | 'ffa' | 'bomb';
-export interface MatchConfig { mode: ModeId; difficulty: Difficulty; teamSize: number }
+export interface MatchConfig { mode: ModeId; difficulty: Difficulty; teamSize: number; map: string }
 
 /** Anything that can shoot and be shot: the player or a bot. */
 export interface Combatant {
@@ -28,10 +28,10 @@ export interface DifficultyDef {
   burst: [number, number];
 }
 export const DIFFS: Record<Difficulty, DifficultyDef> = {
-  recruit: { label: 'RECRUIT', blurb: 'Slow to react and often misses. Good for learning.', react: 0.75, err: 5.5, settle: 1.8, turn: 4, aware: 0.6, hearing: 0.7, recoil: 0.2, tactic: 0.25, head: 0.03, burst: [2, 4] },
-  regular: { label: 'REGULAR', blurb: 'A fair fight. Uses cover and reacts to noise.', react: 0.5, err: 3.6, settle: 1.4, turn: 5.5, aware: 0.9, hearing: 1, recoil: 0.45, tactic: 0.55, head: 0.08, burst: [3, 5] },
-  veteran: { label: 'VETERAN', blurb: 'Sharp aim, flanks and pushes as a team.', react: 0.33, err: 2.4, settle: 1.0, turn: 7, aware: 1.25, hearing: 1.2, recoil: 0.65, tactic: 0.85, head: 0.15, burst: [3, 6] },
-  elite:   { label: 'ELITE', blurb: 'Fast, accurate and ruthless. Expect to be hunted.', react: 0.22, err: 1.5, settle: 0.7, turn: 9, aware: 1.6, hearing: 1.4, recoil: 0.85, tactic: 1, head: 0.25, burst: [4, 7] },
+  recruit: { label: 'RECRUIT', blurb: 'Slow to react and often misses. Good for learning.', react: 0.9, err: 6.5, settle: 2.0, turn: 4, aware: 0.6, hearing: 0.7, recoil: 0.2, tactic: 0.25, head: 0.03, burst: [2, 4] },
+  regular: { label: 'REGULAR', blurb: 'A fair fight. Uses cover and reacts to noise.', react: 0.6, err: 4.2, settle: 1.5, turn: 5.5, aware: 0.9, hearing: 1, recoil: 0.45, tactic: 0.55, head: 0.08, burst: [3, 5] },
+  veteran: { label: 'VETERAN', blurb: 'Sharp aim, flanks and pushes as a team.', react: 0.38, err: 2.7, settle: 1.1, turn: 7, aware: 1.25, hearing: 1.2, recoil: 0.65, tactic: 0.85, head: 0.15, burst: [3, 6] },
+  elite:   { label: 'ELITE', blurb: 'Fast, accurate and ruthless. Expect to be hunted.', react: 0.25, err: 1.7, settle: 0.8, turn: 9, aware: 1.6, hearing: 1.4, recoil: 0.85, tactic: 1, head: 0.25, burst: [4, 7] },
 };
 export const CALLSIGNS = ['VIPER', 'GHOST', 'HAWK', 'ONYX', 'DELTA', 'EMBER', 'WRAITH', 'TALON', 'SABLE', 'BISHOP', 'NOVA', 'COBALT', 'RAVEN', 'JUNO', 'ATLAS', 'KITE'];
 export const TEAM_NAMES = ['BLUE', 'ORANGE'];

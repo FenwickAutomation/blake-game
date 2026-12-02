@@ -4,6 +4,7 @@ import type { AudioEngine } from '../core/audio';
 import type { Input } from '../core/input';
 import type { WeaponPreview } from './preview';
 import { GAME_VERSION } from '../../../shared/protocol';
+import { MAPS, MAP_ORDER } from '../world/maps';
 import { DIFFS, MODES, type Difficulty, type MatchConfig, type ModeId } from '../ai/types';
 import { Hud } from './hud';
 import type { MatchResult } from '../game/match';
@@ -18,10 +19,10 @@ export class Menu {
   private open: string | null = null; private tab: Tab = 'controls';
   private loTab: 'primary' | 'secondary' = 'primary';
   loadoutOpen = false;
-  cfg: MatchConfig = { mode: 'tdm', difficulty: 'regular', teamSize: 3, ...store.get<Partial<MatchConfig>>('match', {}) };
+  cfg: MatchConfig = { mode: 'tdm', difficulty: 'regular', teamSize: 3, map: 'house', ...store.get<Partial<MatchConfig>>('match', {}) };
 
   constructor(private audio: AudioEngine, private input: Input, private preview: WeaponPreview, private act: MenuActions) {
-    $('ver').textContent = `v${GAME_VERSION} · Stage 3 build`;
+    $('ver').textContent = `v${GAME_VERSION} · Stage 4 build`;
     this.build($('menu'), [
       { id: 'play', label: 'PLAY OFFLINE', primary: true, run: () => this.toggle('play', this.titlePanel) },
       { id: 'mp', label: 'MULTIPLAYER', soon: true },
@@ -87,8 +88,11 @@ export class Menu {
       seg<Difficulty>('ENEMY SKILL', (Object.keys(DIFFS) as Difficulty[]).map((d) => [d, DIFFS[d].label]), c.difficulty, (v) => { c.difficulty = v; }, DIFFS[c.difficulty].blurb);
       seg<number>(c.mode === 'ffa' ? 'PLAYERS' : 'TEAM SIZE', [1, 2, 3, 4, 5].map((n) => [n, c.mode === 'ffa' ? String(n * 2) : `${n} v ${n}`]), c.teamSize, (v) => { c.teamSize = v; }, c.mode === 'ffa' ? 'You plus bots, everyone against everyone.' : 'You are on BLUE. The rest of your team are AI.');
     }
-    p.insertAdjacentHTML('beforeend', '<h4>MAP</h4><p><b style="color:#fff">TRAINING COMPOUND</b> — more maps arrive in the next stages.</p>');
-    const go = document.createElement('button'); go.className = 'btn go'; go.textContent = 'DEPLOY'; this.click(go, () => this.act.play({ ...c }), 'start'); p.appendChild(go);
+    if (!MAPS[c.map]) c.map = 'house';
+    p.insertAdjacentHTML('beforeend', '<h4>MAP</h4><div class="modes maps"></div>'); const maps = p.querySelector('.maps')!;
+    for (const id of MAP_ORDER) { const m = MAPS[id], locked = c.mode === 'training' && !m.training; const bt = document.createElement('button'); bt.className = 'mcard' + ((c.mode === 'training' ? m.training : c.map === id) ? ' on' : '') + (locked ? ' off' : ''); bt.innerHTML = `<b>${m.name}</b><span>${m.blurb}</span>`; if (!locked) this.click(bt, () => { c.map = id; redo(); }); maps.appendChild(bt); }
+    if (c.mode === 'training') p.insertAdjacentHTML('beforeend', '<p class="note" style="margin-top:8px">Training always takes place at the Training Compound.</p>');
+    const go = document.createElement('button'); go.className = 'btn go'; go.textContent = 'DEPLOY'; this.click(go, () => this.act.play({ ...c, map: c.mode === 'training' ? 'compound' : c.map }), 'start'); p.appendChild(go);
   }
   showEnd(r: MatchResult | null, ffa = false) {
     $('endscreen').classList.toggle('show', !!r); if (!r) return;
@@ -205,12 +209,12 @@ export class Menu {
     p.insertAdjacentHTML('beforeend', `<h3>CREDITS</h3><div class="sub">LEWIS SIEGE</div>
       <h4>MADE BY</h4><p style="font-size:22px;color:#fff;font-family:var(--head);letter-spacing:.14em;font-weight:600">BLAKE FENWICK</p>
       <h4>TEXTURES, SKY &amp; 3D PROPS — POLY HAVEN (CC0)</h4>
-      <ul><li><b>Textures:</b> Asphalt 02, Concrete Floor Worn 001, Plywood, Painted Concrete, Concrete Wall 008, Corrugated Iron 02, Metal Plate, Brown Planks 05, Rubber Tiles</li>
+      <ul><li><b>Textures:</b> Asphalt 02, Concrete Floor Worn 001, Plywood, Painted Concrete, Concrete Wall 008, Corrugated Iron 02, Metal Plate, Brown Planks 05, Rubber Tiles, Wood Floor, Laminate Floor 02, Floor Tiles 06, Dirty Carpet, White Plaster 02, Red Brick 03, Grey Roof Tiles 02, Leafy Grass, Garage Floor, Wood Cabinet Worn Long, Kitchen Wood, Weathered Planks, Concrete Floor 02, Wood Floor Deck</li>
       <li><b>Sky:</b> Kloofendal 48d Partly Cloudy (Pure Sky)</li>
-      <li><b>Models:</b> Wooden Crate 02, Barrel 01, Concrete Road Barrier, Old Tyre, Metal Jerrycan, Wooden Military Crate, Ammo Box</li>
+      <li><b>Models:</b> Sofa 01, Sofa 02, Arm Chair 01, Modern Coffee Table 01, Television 01, Wooden Bookshelf Worn, Steel Frame Shelves 01, Wooden Table 01, Painted Wooden Cabinet, Drawer Cabinet, Gothic Bed 01, Classic Nightstand 01, Side Table 01, Potted Plant 04, Hanging Picture Frame 01 &amp; 02, Metal Office Desk, Wooden Picnic Table, Covered Car, Metal Tool Chest, Cardboard Box 01, Propane Tank, Metal Trash Can, Planter Box 01, Street Lamp 01, Wall Clock, Throw Pillows 01, Electric Stove, Wooden Crate 02, Barrel 01, Concrete Road Barrier, Old Tyre, Metal Jerrycan, Wooden Military Crate, Ammo Box</li>
       <li>polyhaven.com — thank you to the Poly Haven team and its artists.</li></ul>
       <h4>FONTS (SIL OPEN FONT LICENSE)</h4><ul><li><b>Rajdhani</b> — Indian Type Foundry</li><li><b>Inter</b> — Rasmus Andersson</li></ul>
-      <h4>TECHNOLOGY (MIT LICENSE)</h4><ul><li><b>three.js</b> — 3D engine</li><li><b>three-mesh-bvh</b> — collisions</li><li><b>postprocessing</b> (pmndrs) &amp; <b>N8AO</b> — screen effects</li><li><b>Vite</b>, <b>TypeScript</b>, <b>ws</b></li></ul>
+      <h4>TECHNOLOGY (MIT LICENSE)</h4><ul><li><b>three.js</b> — 3D engine</li><li><b>three-mesh-bvh</b> — collisions</li><li><b>postprocessing</b> (pmndrs) &amp; <b>N8AO</b> — screen effects</li><li><b>Basis Universal</b> — texture compression (Apache 2.0)</li><li><b>Vite</b>, <b>TypeScript</b>, <b>ws</b></li></ul>
       <h4>WEAPONS &amp; SOUND</h4><p>All weapons, arms and targets are modelled by the game's own code, and every sound effect and the music are generated live by its built-in synthesiser.</p>`);
   }
   private quitPanel(p: HTMLElement) {

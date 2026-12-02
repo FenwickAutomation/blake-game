@@ -8,6 +8,8 @@ import { AudioEngine } from './core/audio';
 import { Net } from './core/net';
 import { saveSettings, loadout } from './core/settings';
 import { Level } from './world/level';
+import { MAPS } from './world/maps';
+import { store } from './core/settings';
 import { Game } from './game/game';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
@@ -27,7 +29,7 @@ type Mode = 'loading' | 'menu' | 'game';
 
 async function boot() {
   const gfx = new Gfx(document.body);
-  const assets = new Assets(); assets.maxAniso = Math.min(8, gfx.renderer.capabilities.getMaxAnisotropy());
+  const assets = new Assets(gfx.renderer); assets.maxAniso = Math.min(8, gfx.renderer.capabilities.getMaxAnisotropy());
   const input = new Input(gfx.renderer.domElement);
   const audio = new AudioEngine();
   const hud = new Hud();
@@ -42,30 +44,40 @@ async function boot() {
   $('load-tip').innerHTML = `<b>TIP</b>${TIPS[Math.floor(Math.random() * TIPS.length)]}`;
   let shown = 0;
   const setProgress = (f: number, label?: string) => { shown = Math.max(shown, f); $('load-bar').style.width = `${shown * 100}%`; $('load-pct').textContent = `${Math.round(shown * 100)}%`; if (label) $('load-status').textContent = label; };
-  assets.onProgress = (f) => setProgress(f * 0.9, 'Loading assets');
+  assets.onProgress = (f) => setProgress(Math.min(0.85, f * 0.85), 'Loading assets');
   await document.fonts.ready.catch(() => {});
-  let level: Level;
-  try { level = await Level.load(assets, gfx); }
-  catch (e) { console.error(e); $('load-status').textContent = 'Could not load the game. Please refresh the page.'; return; }
-  setProgress(0.95, 'Preparing');
+  let level!: Level, game!: Game;
+  /** Load (or switch to) a map. Shows progress on the loading screen. */
+  async function loadMap(id: string) {
+    const def = MAPS[id] ?? MAPS.house; $('load-map').textContent = `${def.name}  ·  ${def.subtitle.toUpperCase()}`;
+    if (game) { game.dispose(); level.dispose(); }
+    level = await Level.load(def, assets, gfx, (label) => setProgress(label.startsWith('Baking') ? 0.9 + (parseInt(label.slice(13)) || 0) * 0.0008 : 0.88, label));
+    gfx.setGrade(def.grade);
+    game = new Game(gfx, input, audio, level, hud);
+    game.onMatchEnd = (r) => { ended = true; setTimeout(() => { if (!ended) return; input.unlock(); show('pause', false); pauseShown = false; menu.showEnd(r, game.cfg.mode === 'ffa'); }, 1800); };
+    game.setVisible(false);
+    // Compile shaders + upload textures up front so the first seconds of play don't stutter.
+    menuT = 0; placeMenuCamera(0);
+    try { await gfx.renderer.compileAsync(gfx.scene, gfx.camera); } catch { /* optional */ }
+    gfx.render(0.016);
+    (window as any).__dbg = { game, gfx, level, loadout, input, get menu() { return menu; }, sim: (sec: number) => { for (let i = 0; i < sec * 60; i++) { time += 1 / 60; game.update(1 / 60, time, true, false); } } };
+  }
+  let pauseShown = false, grace = 0, ended = false, menuT = 0, time = 0;
+  let menu!: Menu;
   for (const id of Object.keys(WEAPONS)) preview.icon(id); // draw the HUD weapon icons once
-  const game = new Game(gfx, input, audio, level, hud);
-  game.setVisible(false);
-  // Compile shaders + upload textures up front so the first seconds of play don't stutter.
-  placeMenuCamera(0);
-  try { await gfx.renderer.compileAsync(gfx.scene, gfx.camera); } catch { /* optional */ }
-  gfx.render(0.016);
+  try { await loadMap(store.get<{ map?: string }>('match', {}).map ?? 'house'); }
+  catch (e) { console.error(e); $('load-status').textContent = 'Could not load the game. Please refresh the page.'; return; }
   setProgress(1, 'Ready');
   await wait(350);
 
   // ---- menu ----
-  let pauseShown = false, grace = 0, ended = false;
   const capture = () => { grace = performance.now() + 900; input.lock(); };
-  const menu = new Menu(audio, input, preview, {
+  menu = new Menu(audio, input, preview, {
     play: async (cfg) => {
       if (mode === 'loading') return; const fromGame = mode === 'game'; mode = 'loading'; ended = false; menu.showEnd(null);
       capture(); // must happen right inside the click
       fade(true); await wait(500);
+      if (cfg.map !== level.info.id) { shown = 0; setProgress(0.05, 'Loading map'); show('loading', true); await wait(350); try { await loadMap(cfg.map); } catch (e) { console.error(e); } setProgress(1, 'Ready'); await wait(250); show('loading', false); }
       menu.closePanels(); show('title', false); audio.setMusic(false); audio.setAmbience(true);
       show('pause', false); pauseShown = false; game.setVisible(true); game.start(cfg); gfx.baseVignette = 0.5; void fromGame;
       show('hud', true); grace = performance.now() + 900; mode = 'game'; fade(false); hud.showControls();
@@ -74,7 +86,7 @@ async function boot() {
     restart: () => { menu.showLoadout(false); game.start(game.cfg); capture(); },
     quitToMenu: async () => {
       if (mode !== 'game') return; mode = 'loading'; ended = false; menu.showEnd(null);
-      fade(true); await wait(450); game.start({ mode: 'training', difficulty: 'regular', teamSize: 1 });
+      fade(true); await wait(450); game.start({ mode: 'training', difficulty: 'regular', teamSize: 1, map: level.info.id });
       show('pause', false); pauseShown = false; show('hud', false); menu.closePanels(); menu.showLoadout(false); game.setVisible(false);
       audio.setAmbience(false); audio.setMusic(true); gfx.baseVignette = 0.7; menuT = 0;
       mode = 'menu'; show('title', true); fade(false);
@@ -83,7 +95,6 @@ async function boot() {
   });
   // Clicking the game view while the mouse is free captures it again.
   gfx.renderer.domElement.addEventListener('click', () => { if (mode === 'game' && !input.locked) capture(); });
-  game.onMatchEnd = (r) => { ended = true; setTimeout(() => { if (!ended) return; input.unlock(); show('pause', false); pauseShown = false; menu.showEnd(r, game.cfg.mode === 'ffa'); }, 1800); };
   const startAudio = () => { audio.start(); if (mode === 'menu') audio.setMusic(true); };
   addEventListener('pointerdown', startAudio); addEventListener('keydown', startAudio);
 
@@ -95,14 +106,8 @@ async function boot() {
   show('loading', false); show('title', true);
 
   // ---- menu camera: slow cinematic shots around the map ----
-  let menuT = 0;
   function placeMenuCamera(t: number) {
-    const SHOTS: [number[], number[], number[]][] = [
-      [[-6.5, 1.6, 14.6], [-3.5, 1.75, 13.6], [2.5, 2.2, 5]],
-      [[2.6, 5.0, 6.5], [2.2, 5.0, 2.5], [9, 0.2, -5]],
-      [[-17.6, 1.45, 12.4], [-15.8, 1.45, 10.4], [-16, 1.1, -12]],
-      [[11.8, 1.5, -6.6], [8.4, 1.5, -7.4], [3, 1.2, -10.5]],
-    ];
+    const SHOTS = level.info.menuShots;
     const DUR = 11, i = Math.floor(t / DUR) % SHOTS.length, k = (t % DUR) / DUR;
     const [a, b, look] = SHOTS[i];
     gfx.camera.position.set(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k);
@@ -113,12 +118,12 @@ async function boot() {
   }
 
   // ---- main loop ----
-  let last = performance.now(), time = 0;
+  let last = performance.now();
   function frame() {
     requestAnimationFrame(frame);
     const now = performance.now(); const dt = Math.min((now - last) / 1000, 0.05); last = now; time += dt;
-    level.update(time);
-    if (mode === 'menu') { menuT += dt; placeMenuCamera(menuT); game.update(dt, time, false, true); }
+    level.update(time, gfx.camera);
+    if (mode === 'menu') { menuT += dt; placeMenuCamera(menuT); game.update(dt, time, false, true); gfx.exposureTarget = 1.05; }
     else if (mode === 'game') {
       // The pause menu simply follows the mouse capture state (Esc releases the mouse).
       const paused = !input.locked && now > grace && !ended;
@@ -131,7 +136,6 @@ async function boot() {
     input.endFrame();
   }
   frame();
-  (window as any).__dbg = { game, gfx, level, loadout, input, menu, sim: (sec: number) => { for (let i = 0; i < sec * 60; i++) { time += 1 / 60; game.update(1 / 60, time, true, false); } } };
   addEventListener('beforeunload', () => saveSettings());
 }
 boot();

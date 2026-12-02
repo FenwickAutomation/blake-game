@@ -2,12 +2,12 @@
 import * as THREE from 'three';
 import { settings } from './settings';
 
-export type Surface = 'concrete' | 'wood' | 'metal' | 'asphalt' | 'rubber' | 'dirt';
+export type Surface = 'concrete' | 'wood' | 'metal' | 'asphalt' | 'rubber' | 'dirt' | 'carpet' | 'tile' | 'grass';
 
 export class AudioEngine {
   ctx!: AudioContext;
   private master!: GainNode; private sfx!: GainNode; private music!: GainNode;
-  private reverb!: ConvolverNode; private reverbGain!: GainNode;
+  private reverb!: ConvolverNode; private reverbGain!: GainNode; private room!: ConvolverNode;
   private noise!: AudioBuffer;
   private started = false;
   private ambience: { stop: () => void } | null = null;
@@ -41,6 +41,10 @@ export class AudioEngine {
     this.reverb = ctx.createConvolver(); this.reverb.buffer = ir;
     this.reverbGain = ctx.createGain(); this.reverbGain.gain.value = 0.55;
     this.reverb.connect(this.reverbGain); this.reverbGain.connect(this.sfx);
+    // Small-room reverb used indoors: short and dense.
+    const rl = Math.floor(ctx.sampleRate * 0.55), rir = ctx.createBuffer(2, rl, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) { const bb = rir.getChannelData(c); for (let i = 0; i < rl; i++) bb[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / rl, 5) * (i < 200 ? i / 200 : 1); for (const e of [0.011, 0.019, 0.031, 0.043]) bb[Math.floor((e + c * 0.003) * ctx.sampleRate)] += 0.8; }
+    const room = ctx.createConvolver(); room.buffer = rir; this.roomGain = ctx.createGain(); this.roomGain.gain.value = 0; room.connect(this.roomGain); this.roomGain.connect(this.sfx); this.room = room;
     this.applyVolumes();
   }
   get ready() { return this.started; }
@@ -76,7 +80,7 @@ export class AudioEngine {
       tail.connect(p); tail = p;
     }
     tail.connect(this.sfx);
-    if (wet > 0) { const w = this.ctx.createGain(); w.gain.value = wet; tail.connect(w); w.connect(this.reverb); }
+    if (wet > 0) { const w = this.ctx.createGain(); w.gain.value = wet; tail.connect(w); w.connect(this.reverb); w.connect(this.room); }
     return g;
   }
   private burst(dest: AudioNode, o: { t?: number; dur: number; gain: number; type?: BiquadFilterType; f0: number; f1?: number; q?: number; attack?: number; rate?: number }) {
@@ -146,6 +150,9 @@ export class AudioEngine {
       case 'wood': this.burst(o, { dur: 0.09, gain: g * 1.3, f0: 900 * r, f1: 200 }); this.tone(o, { dur: 0.09, gain: g * 0.9, f0: 150 * r, f1: 80 }); break;
       case 'metal': this.burst(o, { dur: 0.07, gain: g, type: 'bandpass', f0: 1800 * r, q: 2 }); this.tone(o, { dur: 0.22, gain: g * 0.5, f0: 420 * r, type: 'triangle' }); this.tone(o, { dur: 0.16, gain: g * 0.3, f0: 987 * r }); break;
       case 'rubber': this.burst(o, { dur: 0.08, gain: g * 0.8, f0: 500 * r, f1: 150 }); break;
+      case 'carpet': this.burst(o, { dur: 0.09, gain: g * 0.7, f0: 420 * r, f1: 120 }); this.tone(o, { dur: 0.06, gain: g * 0.35, f0: 90 * r, f1: 55 }); break;
+      case 'tile': this.burst(o, { dur: 0.035, gain: g * 1.2, type: 'bandpass', f0: 2600 * r, q: 2 }); this.burst(o, { dur: 0.05, gain: g * 0.8, f0: 1400 * r, f1: 500 }); break;
+      case 'grass': case 'dirt': this.burst(o, { dur: 0.12, gain: g * 0.75, type: 'bandpass', f0: 1900 * r, f1: 900, q: 0.6, attack: 0.02 }); this.burst(o, { dur: 0.06, gain: g * 0.5, f0: 300 * r, f1: 120 }); break;
       case 'asphalt': this.burst(o, { dur: 0.07, gain: g * 1.1, f0: 2400 * r, f1: 500 }); this.burst(o, { t: 0.02, dur: 0.06, gain: g * 0.4, type: 'highpass', f0: 3800 }); break;
       default: this.burst(o, { dur: 0.06, gain: g * 1.2, f0: 1500 * r, f1: 350 }); this.tone(o, { dur: 0.05, gain: g * 0.5, f0: 110 * r, f1: 60 });
     }
@@ -157,6 +164,12 @@ export class AudioEngine {
     if (surf === 'metal') { this.burst(o, { dur: 0.04, gain: 0.6, type: 'highpass', f0: 3000 }); for (const f of [1320, 2210, 3470]) this.tone(o, { dur: 0.25, gain: 0.16, f0: f * r }); }
     else if (surf === 'wood') { this.burst(o, { dur: 0.07, gain: 0.7, type: 'bandpass', f0: 800 * r, q: 1.5 }); this.tone(o, { dur: 0.06, gain: 0.3, f0: 240 * r, f1: 120 }); }
     else { this.burst(o, { dur: 0.09, gain: 0.7, f0: 3200 * r, f1: 600 }); this.burst(o, { t: 0.03, dur: 0.2, gain: 0.12, type: 'highpass', f0: 2500 }); }
+  }
+  /** Window breaking. */
+  glass(pos: THREE.Vector3) {
+    if (!this.started) return; const o = this.out(pos, 0.3);
+    this.burst(o, { dur: 0.09, gain: 0.9, type: 'highpass', f0: 3200 }); this.burst(o, { t: 0.05, dur: 0.5, gain: 0.35, type: 'highpass', f0: 5000 });
+    for (let i = 0; i < 9; i++) this.tone(o, { t: Math.random() * 0.35, dur: 0.05 + Math.random() * 0.12, gain: 0.07 + Math.random() * 0.08, f0: 2500 + Math.random() * 5500 });
   }
   /** Steel target ring. */
   steel(pos: THREE.Vector3, head: boolean) {
@@ -192,18 +205,29 @@ export class AudioEngine {
   }
 
   // ---- loops -----------------------------------------------------------
-  /** Outdoor wind bed. */
+  private indoor = 0; private ambGain: GainNode | null = null; private ambFilter: BiquadFilterNode | null = null; private roomGain!: GainNode;
+  /** 0 = out in the open, 1 = deep inside a building. Changes reverb and how the outdoors sounds. */
+  setIndoor(v: number) {
+    if (!this.started || Math.abs(v - this.indoor) < 0.02) return; this.indoor = v; const t = this.ctx.currentTime;
+    this.reverbGain.gain.setTargetAtTime(0.55 * (1 - v * 0.8), t, 0.3); this.roomGain.gain.setTargetAtTime(0.9 * v, t, 0.3);
+    if (this.ambFilter) this.ambFilter.frequency.setTargetAtTime(420 - v * 250, t, 0.4); if (this.ambGain) this.ambGain.gain.setTargetAtTime(0.085 * (1 - v * 0.55), t, 0.4);
+  }
+  /** Outdoor wind bed with occasional birdsong (muffled indoors). */
   setAmbience(on: boolean) {
     if (!this.started) return;
     if (!on) { this.ambience?.stop(); this.ambience = null; return; }
     if (this.ambience) return;
     const ctx = this.ctx; const src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true;
-    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 0.4;
-    const g = ctx.createGain(); g.gain.value = 0.0001; g.gain.linearRampToValueAtTime(0.085, ctx.currentTime + 2);
-    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.09; const lg = ctx.createGain(); lg.gain.value = 190;
-    lfo.connect(lg); lg.connect(f.frequency);
+    const f = this.ambFilter = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 0.4;
+    const g = this.ambGain = ctx.createGain(); g.gain.value = 0.0001; g.gain.linearRampToValueAtTime(0.085, ctx.currentTime + 2);
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.09; const lg = ctx.createGain(); lg.gain.value = 150; lfo.connect(lg); lg.connect(f.frequency);
     src.connect(f); f.connect(g); g.connect(this.sfx); src.start(); lfo.start();
-    this.ambience = { stop: () => { g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.3); setTimeout(() => { src.stop(); lfo.stop(); }, 1500); } };
+    const birds = setInterval(() => {
+      if (ctx.state !== 'running' || Math.random() < 0.45) return;
+      const out = this.out(new THREE.Vector3((Math.random() - 0.5) * 60, 8 + Math.random() * 6, (Math.random() - 0.5) * 60), 0.2, this.indoor > 0.5); const base = 2600 + Math.random() * 2600, n = 2 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < n; i++) this.tone(out, { t: i * (0.09 + Math.random() * 0.05), dur: 0.07, gain: 0.5 * (1 - this.indoor * 0.6), f0: base * (1 + Math.random() * 0.25), f1: base * (0.8 + Math.random() * 0.5) });
+    }, 1700);
+    this.ambience = { stop: () => { clearInterval(birds); g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.3); setTimeout(() => { src.stop(); lfo.stop(); }, 1500); this.ambGain = null; this.ambFilter = null; } };
   }
   /** Slow, dark menu pad. */
   setMusic(on: boolean) {

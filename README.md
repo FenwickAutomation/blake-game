@@ -21,7 +21,7 @@ Open the live Railway link in Chrome or Edge on a computer with a mouse and keyb
 | Flashlight | F |
 | Pause / free the mouse | Esc |
 
-## What is in the game so far (Stage 3 of 8)
+## What is in the game so far (Stage 4 of 8)
 
 - **AI bots** that find their own way around the map (including stairs and the catwalk), take cover, peek and lean out to shoot, listen for footsteps and gunfire, call out enemies to the team, retreat when hurt and reload behind cover.
 - Bots have personalities (rushers, anchors, marksmen) and four skill levels: Recruit, Regular, Veteran, Elite.
@@ -29,7 +29,8 @@ Open the live Railway link in Chrome or Edge on a computer with a mouse and keyb
 - AI teammates fight alongside you, with radio call-outs on screen.
 - Full damage model: headshots, body, limbs, armour, damage drop-off over distance, and bullets that pass through thin walls.
 - **Nine weapons** with attachments (sights and scopes, suppressor, grip, laser), a loadout screen with 3D preview, full settings with rebindable keys, and a full HUD with scoreboard and end-of-match screen.
-- One map so far: the **Training Compound**. Movement includes lean, crouch, sprint, stairs and vaulting.
+- **Suburban House**: the first full map - a furnished two-storey home with a garage, gardens, breakable windows and two bomb sites - with baked lighting, sun shafts, drifting dust, eyes that adjust between indoors and outdoors, and sound that changes when you step inside.
+- The **Training Compound** is still there for practice. Movement includes lean, crouch, sprint, stairs and vaulting.
 
 Extra keys: `1` / `2` or mouse wheel swap weapons, `V` melee, `T` inspect, `L` laser, hold `F` to plant or defuse, `Tab` scoreboard.
 

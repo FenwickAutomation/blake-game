@@ -107,7 +107,7 @@ export class Fx {
       this.decals.count = this.decalN; this.decals.instanceMatrix.needsUpdate = true; if (this.decals.instanceColor) this.decals.instanceColor.needsUpdate = true;
     }
     const rnd = (k: number) => (Math.random() - 0.5) * k;
-    const [r, g, b] = surf === 'wood' ? [0.62, 0.5, 0.36] : surf === 'asphalt' ? [0.3, 0.3, 0.31] : surf === 'rubber' ? [0.12, 0.12, 0.12] : surf === 'metal' ? [0.5, 0.5, 0.5] : [0.66, 0.64, 0.6];
+    const [r, g, b] = surf === 'grass' ? [0.3, 0.36, 0.2] : surf === 'carpet' ? [0.5, 0.48, 0.45] : surf === 'tile' ? [0.8, 0.8, 0.78] : surf === 'wood' ? [0.62, 0.5, 0.36] : surf === 'asphalt' ? [0.3, 0.3, 0.31] : surf === 'rubber' ? [0.12, 0.12, 0.12] : surf === 'metal' ? [0.5, 0.5, 0.5] : [0.66, 0.64, 0.6];
     // puff
     for (let i = 0; i < (surf === 'metal' ? 2 : 5); i++) { _v.copy(normal).multiplyScalar(0.6 + Math.random() * 1.4); _v.x += rnd(0.9); _v.y += rnd(0.9) + 0.2; _v.z += rnd(0.9); this.dust.emit(point, _v, 0.5 + Math.random() * 0.6, 0.07 + Math.random() * 0.06, r, g, b, 0.33, -0.2, 3.5, 0.35); }
     // chips / splinters
@@ -123,6 +123,16 @@ export class Fx {
     for (let i = 0; i < 7; i++) { _v.copy(dir).multiplyScalar(-0.6 + Math.random() * 2.2); _v.x += rnd(1.6); _v.y += rnd(1.6) + 0.3; _v.z += rnd(1.6); this.dust.emit(point, _v, 0.25 + Math.random() * 0.3, 0.02 + Math.random() * 0.035, 0.33, 0.02, 0.02, 0.85, 6, 2.5, 0.1); }
     _v.set(0, 0.3, 0); this.dust.emit(point, _v, 0.35, 0.09, 0.3, 0.03, 0.03, 0.3, 0, 3, 0.5);
   }
+  /** A window pane bursting into shards. */
+  glassBreak(pos: THREE.Vector3, normal: THREE.Vector3, w: number, h: number) {
+    const t = _v2.set(-normal.z, 0, normal.x);
+    for (let i = 0; i < 46; i++) {
+      const p = pos.clone().addScaledVector(t, (Math.random() - 0.5) * w); p.y += (Math.random() - 0.5) * h;
+      _v.copy(normal).multiplyScalar(0.5 + Math.random() * 3.5); _v.x += (Math.random() - 0.5) * 2; _v.y += Math.random() * 1.5; _v.z += (Math.random() - 0.5) * 2;
+      this.sparks.emit(p, _v, 0.5 + Math.random() * 0.7, 0.015 + Math.random() * 0.03, 0.75, 0.9, 1.0, 0.9, 9.8, 0.4);
+    }
+  }
+  dispose() { for (const o of [this.dust.points, this.sparks.points, this.muzzleLight, this.decals, this.laserDot, ...this.casingMeshes, ...this.tracers.map((x) => x.mesh)]) this.scene.remove(o); }
   explosion(point: THREE.Vector3) {
     const rnd = (k: number) => (Math.random() - 0.5) * k; _v2.copy(point); _v2.y += 0.5;
     for (let i = 0; i < 60; i++) { _v.set(rnd(9), Math.random() * 6, rnd(9)); this.dust.emit(_v2, _v, 1.2 + Math.random() * 1.6, 0.5 + Math.random() * 0.7, 0.16, 0.15, 0.14, 0.55, -0.4, 1.6, 1.2); }

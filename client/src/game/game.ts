@@ -14,15 +14,16 @@ import type { Hud } from '../ui/hud';
 import { Match, type MatchResult } from './match';
 import type { Combatant, MatchConfig } from '../ai/types';
 import type { Bot } from '../ai/bot';
+import { VIEW_LIGHT } from './gunModels';
 
-const OBJECTIVE = new THREE.Vector3(-2, 1.3, 6.3);
+const OBJECTIVE = new THREE.Vector3(-2, 1.3, 6.3), _bake = new THREE.Vector2(), _fwd = new THREE.Vector3();
 
 export class Game {
   player = new Player(); weapons: Weapon[] = []; cur = 0; private pending = -1; fx: Fx; targets: Target[] = [];
   private course = { running: false, time: 0, done: false, doneTimer: 0 };
   shots = 0; hits = 0; headshots = 0;
   private visible = false; private deadTimer = 0;
-  match: Match | null = null; cfg: MatchConfig = { mode: 'training', difficulty: 'regular', teamSize: 3 };
+  match: Match | null = null; cfg: MatchConfig = { mode: 'training', difficulty: 'regular', teamSize: 3, map: 'compound' };
   onMatchEnd: (r: MatchResult) => void = () => {};
   private endShown = false; private killer: Combatant | null = null; private deathEye = new THREE.Vector3(); private deathT = 0;
 
@@ -32,6 +33,7 @@ export class Game {
     this.player.onDamage = (amount, from) => { hud.damage(from); gfx.hurt(amount); audio.hurt(amount); };
     this.player.onStep = (loud) => { if (this.match) this.match.sound(this.player.pos, 3 + loud * 13, this.match.me); };
     hud.cam = gfx.camera;
+    level.onGlassBreak = (pos, n, w, h) => { this.fx.glassBreak(pos, n, w, h); audio.glass(pos); this.match?.sound(pos, 26, null); };
     this.buildWeapons();
     this.respawn();
   }
@@ -54,13 +56,14 @@ export class Game {
   start(cfg: MatchConfig) {
     this.cfg = cfg; this.match?.dispose(); this.match = null; this.endShown = false; this.killer = null;
     for (const t of this.targets) t.root.visible = cfg.mode === 'training';
-    this.respawn();
+    this.level.resetGlass(); this.respawn();
     if (cfg.mode !== 'training') {
       this.match = new Match(cfg, { level: this.level, fx: this.fx, audio: this.audio, hud: this.hud, player: this.player, scene: this.gfx.scene, camera: this.gfx.camera,
         onPlayerSpawn: () => { for (const w of this.weapons) w.refill(); if (this.cur !== 0) { this.weapons[this.cur].setVisible(false); this.cur = 0; } this.pending = -1; if (this.visible) this.weapon.draw(); this.killer = null; },
         onPlayerDeath: (k) => { this.killer = k; this.deathEye.copy(this.gfx.camera.position); this.deathT = 0; for (const w of this.weapons) w.setVisible(false); this.fx.laser(null); } });
     }
   }
+  dispose() { this.match?.dispose(); this.match = null; for (const w of this.weapons) w.dispose(); this.weapons = []; for (const t of this.targets) this.gfx.scene.remove(t.root); this.fx.dispose(); this.level.onGlassBreak = () => {}; }
   setVisible(v: boolean) { this.visible = v; for (const w of this.weapons) w.setVisible(false); if (v) this.weapon.draw(); else this.fx.laser(null); }
   respawn() {
     this.player.spawn(this.level.data.spawn.pos, this.level.data.spawn.yaw);
@@ -98,7 +101,7 @@ export class Game {
     this.fx.muzzle(s.muzzle, s.suppressed ? 0.25 : 1);
     let counted = false;
     s.dirs.forEach((dir, i) => {
-      const wall = this.level.raycast(s.origin, dir, 300);
+      const wall = this.level.raycast(s.origin, dir, 300); this.level.shootGlass(s.origin, dir, wall ? wall.dist : 300);
       const best = this.hitTargets(s.origin, dir, wall ? wall.dist : 300);
       const end = best ? best.point : wall ? wall.point : s.origin.clone().addScaledVector(dir, 200);
       if (!s.suppressed && (s.dirs.length === 1 || i % 2 === 0)) this.fx.tracer(s.muzzle, end);
@@ -159,6 +162,12 @@ export class Game {
     if (act && this.input.held('interact')) m!.interact(m!.me, act);
     w.update(dt, this.input, p, active && !(act && this.input.held('interact')));
     if (!dead) p.applyCamera(cam, time); else this.deathCam(dt);
+    // the room you are in lights your weapon, adapts your eyes and changes how things sound
+    const lv = this.level, bake = lv.bakeAt(dead ? cam.position : p.pos, _bake), k = Math.min(1, dt * 5);
+    VIEW_LIGHT.value.x += (bake.x - VIEW_LIGHT.value.x) * k; VIEW_LIGHT.value.y += (bake.y - VIEW_LIGHT.value.y) * k;
+    this.gfx.exposureTarget = THREE.MathUtils.lerp(1.7, 1.0, Math.min(1, VIEW_LIGHT.value.x * 1.3 + VIEW_LIGHT.value.y * 0.08));
+    this.audio.setIndoor(1 - lv.skyAt(dead ? cam.position : p.pos));
+    if (p.vaulting) lv.shootGlass(p.eye, _fwd.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw)), 1.3);
     const fov = settings.fov / THREE.MathUtils.lerp(1, p.adsZoom, p.adsAmount) + (p.sprinting ? 3 * p.moveAmount : 0);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 18); cam.updateProjectionMatrix(); this.fx.resize(innerHeight, cam.fov); }
     // laser sight
@@ -173,7 +182,7 @@ export class Game {
     if (this.course.done) { this.course.doneTimer -= dt; if (this.course.doneTimer <= 0) { this.resetCourse(); this.hud.courseReset(); } }
     const total = this.targets.filter((t) => t.group === 'course').length, down = this.targets.filter((t) => t.group === 'course' && t.down).length;
     const tags: string[] = []; if (w.att.suppressor) tags.push('SUPP'); if (w.att.laser) tags.push(w.laserOn ? 'LASER' : 'LASER OFF'); if (w.flashlightOn) tags.push('LIGHT');
-    const inside = p.pos.x > -6 && p.pos.x < 14 && p.pos.z > -12 && p.pos.z < 6;
+    const inside = !this.level.info.training || (p.pos.x > -6 && p.pos.x < 14 && p.pos.z > -12 && p.pos.z < 6);
     this.hud.objective(cam, !m && !this.course.running && !this.course.done && !inside && down === 0 ? OBJECTIVE : null, 'KILLHOUSE', p.pos);
     const mh = m ? m.hudState() : null, sb = (active || dead) && this.input.held('scoreboard');
     this.hud.update(dt, {

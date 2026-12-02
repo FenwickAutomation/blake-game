@@ -27,6 +27,12 @@ class MotionBlurEffect extends Effect {
   get velocity(): THREE.Vector2 { return this.uniforms.get('velocity')!.value; }
 }
 
+/** Brightens or darkens the whole picture before tone mapping (used for eye adaptation). */
+class ExposureEffect extends Effect {
+  constructor() { super('Exposure', 'uniform float exposure; void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor){ outputColor = vec4(inputColor.rgb * exposure, inputColor.a); }', { uniforms: new Map([['exposure', new THREE.Uniform(1)]]) }); }
+  set value(v: number) { this.uniforms.get('exposure')!.value = v; }
+}
+
 export class Gfx {
   renderer: THREE.WebGLRenderer;
   composer!: EffectComposer;
@@ -36,6 +42,8 @@ export class Gfx {
   private ca!: ChromaticAberrationEffect; private dofPass: EffectPass | null = null; private dof: DepthOfFieldEffect | null = null; private blur: MotionBlurEffect | null = null;
   private sun: THREE.DirectionalLight | null = null;
   private damage = 0; private lastYaw = 0; private lastPitch = 0;
+  private expo: ExposureEffect | null = null; private bc: BrightnessContrastEffect | null = null; private hs: HueSaturationEffect | null = null;
+  private exposure = 1; exposureTarget = 1; grade = { contrast: 0.08, saturation: -0.08, brightness: -0.01 };
   baseVignette = 0.5;
 
   constructor(canvasParent: HTMLElement) {
@@ -72,10 +80,10 @@ export class Gfx {
       this.dof = new DepthOfFieldEffect(cam, { worldFocusDistance: 200, worldFocusRange: 199.3, bokehScale: 2.2, resolutionScale: 0.5 });
       this.dofPass = new EffectPass(cam, this.dof); this.dofPass.enabled = false; c.addPass(this.dofPass);
     }
-    const fx: Effect[] = [];
+    const fx: Effect[] = [this.expo = new ExposureEffect()];
     if (q.bloom) fx.push(new BloomEffect({ intensity: 0.55, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.7 }));
     fx.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
-    fx.push(new BrightnessContrastEffect({ brightness: -0.01, contrast: 0.08 }), new HueSaturationEffect({ saturation: -0.08 })); // cool, punchy grade
+    fx.push(this.bc = new BrightnessContrastEffect({ brightness: this.grade.brightness, contrast: this.grade.contrast }), this.hs = new HueSaturationEffect({ saturation: this.grade.saturation })); // per-map colour grade
     c.addPass(new EffectPass(cam, ...fx));
     this.blur = null;
     if (q.motionBlur) { this.blur = new MotionBlurEffect(); c.addPass(new EffectPass(cam, this.blur)); }
@@ -86,6 +94,7 @@ export class Gfx {
     this.configureSun();
     this.resize();
   }
+  setGrade(g: { contrast: number; saturation: number; brightness: number }) { this.grade = g; if (this.bc) { this.bc.contrast = g.contrast; this.bc.brightness = g.brightness; } if (this.hs) this.hs.saturation = g.saturation; }
   registerSun(l: THREE.DirectionalLight) { this.sun = l; this.configureSun(); }
   private configureSun() {
     const l = this.sun; if (!l) return;
@@ -102,6 +111,7 @@ export class Gfx {
   hurt(amount: number) { this.damage = Math.min(1.2, this.damage + 0.35 + amount / 60); }
   /** Per-frame effect animation. `ads` 0..1 drives depth of field. */
   update(dt: number, ads: number, inGame: boolean) {
+    this.exposure += (this.exposureTarget - this.exposure) * Math.min(1, dt * 1.6); if (this.expo) this.expo.value = this.exposure;
     this.damage *= Math.exp(-dt * 3.2);
     const d = this.damage; this.ca.offset.set(d * 0.006, d * 0.004);
     this.vignette.darkness = this.baseVignette + d * 0.35;

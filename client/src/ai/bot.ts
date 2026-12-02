@@ -9,7 +9,7 @@ import type { Match } from '../game/match';
 
 interface Memory { aw: number; spotted: boolean; visible: boolean; lastSeen: number; lastPos: THREE.Vector3 }
 interface Cover { pos: THREE.Vector3; peek: THREE.Vector3 | null; crouch: boolean; side: number }
-export interface Objective { pos: THREE.Vector3; hold: boolean; action?: 'plant' | 'defuse'; look?: THREE.Vector3; quiet?: boolean }
+export interface Objective { pos: THREE.Vector3; hold: boolean; action?: 'plant' | 'defuse'; look?: THREE.Vector3; quiet?: boolean; /** Defenders stay within this distance of their post instead of chasing across the map. */ leash?: number }
 
 const UP = THREE.Object3D.DEFAULT_UP;
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _e = new THREE.Vector3();
@@ -32,7 +32,7 @@ export class Bot implements Combatant {
   private ammo: number; private reloadT = 0; private fireT = 0; private burst = 0; private pauseT = 0;
   private heard: THREE.Vector3 | null = null; private heardT = -99; private lookAt: THREE.Vector3 | null = null;
   private holdT = 0; private strafeT = 0; private stride = 0; private stuckT = 0; private lastPos = new THREE.Vector3(); private calloutT = -99; private hurtT = -99; private objective: Objective | null = null; private objT = 0;
-  private flank = false; alert = 0;
+  private flank = false; alert = 0; private startT = 0;
   get coverPos() { return this.cover ? this.cover.pos : null; }
 
   constructor(public id: number, public name: string, public team: number, public personality: Personality, diff: keyof typeof DIFFS, private level: Level, private match: Match, variant: number) {
@@ -47,6 +47,7 @@ export class Bot implements Combatant {
     this.pos.copy(p); this.alive = true; this.health = 100; this.armour = 100; this.ammo = this.def.mag; this.reloadT = 0; this.mem.clear(); this.target = null; this.path = null; this.hasGoal = false; this.cover = null;
     this.heard = null; this.lookAt = null; this.objective = null; this.objT = 0; this.crouch = 0; this.lean = 0; this.peeking = false; this.state = 'idle'; this.recoil = 0; this.respawnT = 0;
     this.yaw = this.aimYaw = Math.atan2(-(faceTo.x - p.x), -(faceTo.z - p.z)); this.aimPitch = 0; this.op.revive(); this.lastPos.copy(p); this.stuckT = 0;
+    this.startT = this.match.time + rnd(0.8, 3.2); this.reactT = 1.2; // take a moment to get moving, like a person would
   }
   // ------------------------------------------------------------------ senses
   hear(pos: THREE.Vector3, loud: number, source: Combatant | null) {
@@ -67,7 +68,7 @@ export class Bot implements Combatant {
   private perceive(dt: number) {
     const now = this.match.time, eye = this.eye(_e), lv = this.level; let best: Combatant | null = null, bestScore = -1e9;
     for (const e of this.match.all) {
-      if (e === this || !e.alive || !this.match.enemies(this, e)) continue;
+      if (e === this || !e.alive || !this.match.enemies(this, e) || this.match.isProtected(e)) continue;
       const m = this.memory(e), d = this.pos.distanceTo(e.pos);
       let vis = false;
       if (d < 70) {
@@ -77,12 +78,12 @@ export class Bot implements Combatant {
       }
       if (vis) {
         const light = e.lightOn ? 1.7 : this.match.lightAt(e.pos);
-        m.aw += dt * this.D.aware * (2.4 / (0.35 + d / 12)) * light * (e.speed > 2.5 ? 1.35 : 1) * (e.crouch > 0.5 ? 0.75 : 1);
+        m.aw += dt * this.D.aware * (2.2 / (0.35 + d / 9)) * light * (e.speed > 2.5 ? 1.35 : 1) * (e.crouch > 0.5 ? 0.75 : 1);
         if (m.aw >= 1) {
           m.aw = 1.6;
           if (!m.spotted || now - m.lastSeen > 2.5) { // fresh contact: reaction time before shooting
             const behind = Math.abs(wrap(Math.atan2(-(e.pos.x - this.pos.x), -(e.pos.z - this.pos.z)) - this.aimYaw)) > 1.2;
-            this.reactT = Math.max(this.reactT, this.D.react * rnd(0.8, 1.35) + (behind ? 0.2 : 0)); this.track = 0;
+            this.reactT = Math.max(this.reactT, this.D.react * rnd(0.85, 1.4) + (behind ? 0.25 : 0) + d * 0.012); this.track = 0;
             if (now - this.calloutT > 7) { this.calloutT = now; this.match.callout(this, e); }
           }
           m.spotted = true; m.visible = true; m.lastSeen = now; m.lastPos.copy(e.pos); this.match.share(this, e);
@@ -102,7 +103,7 @@ export class Bot implements Combatant {
   }
   // ------------------------------------------------------------------ decisions
   private think(dt: number) {
-    const now = this.match.time; this.perceive(dt);
+    const now = this.match.time; this.perceive(dt); this.level.bakeAt(this.pos, this.op.light.value);
     const t = this.target, D = this.D, hurt = this.health < 38, lowAmmo = this.ammo <= 0;
     this.alert += ((t || now - this.heardT < 6 || now - this.hurtT < 6 ? 1 : this.lastKnown() ? 0.8 : 0.25) - this.alert) * 0.5;
     if (this.reloadT <= 0 && (lowAmmo || (!t && this.ammo < this.def.mag * 0.35))) { this.reloadT = this.def.shellReload ? this.def.reloadTime * (this.def.mag - this.ammo) : this.def.reloadTime; this.match.sound(this.pos, 7, this); if (t && now - this.calloutT > 4) { this.calloutT = now; this.match.radio(this, 'Reloading, cover me!'); } }
@@ -130,9 +131,12 @@ export class Bot implements Combatant {
     if (obj?.action) { this.state = obj.action; this.cover = null; this.wantCrouch = false; this.moveSpeed = 4.4; this.go(obj.pos); if (this.pos.distanceTo(obj.pos) < 0.9) { this.wantCrouch = true; this.match.interact(this, obj.action); } return; }
     const objFirst = this.match.cfg.mode === 'bomb' && this.team === this.match.attackTeam && !this.match.bomb.planted && (!known || known.age > 3.5) && this.personality !== 'sniper';
     if (known && known.age < 14 && !objFirst) {
-      const careful = this.personality !== 'rusher' && Math.random() > D.tactic * 0.25;
+      // defenders hold their ground: watch the noise rather than chase it across the map
+      const leashed = !!obj?.leash && !obj.action && known.pos.distanceTo(obj.pos) > obj.leash;
+      const careful = leashed || (this.personality !== 'rusher' && Math.random() > D.tactic * 0.25);
       this.lookAt = known.pos;
-      if (this.personality === 'sniper' || (careful && known.age < this.holdTime())) { // hold the angle from cover
+      if (leashed && this.pos.distanceTo(obj!.pos) > obj!.leash!) { this.state = 'guard'; this.moveSpeed = 3.6; this.go(obj!.pos); return; }
+      if (this.personality === 'sniper' || leashed || (careful && known.age < this.holdTime())) { // hold the angle from cover
         this.state = 'hold';
         if (!this.cover && now > this.coverT) { this.coverT = now + 2; this.cover = this.findCover(known.pos, false); }
         if (this.cover) { this.moveSpeed = 3.6; this.go(this.cover.pos); this.wantCrouch = this.cover.crouch && this.pos.distanceTo(this.cover.pos) < 0.6; } else this.stop();
@@ -146,7 +150,7 @@ export class Bot implements Combatant {
       return;
     }
     this.flank = false; this.cover = null;
-    if (!obj) { this.stop(); return; }
+    if (!obj || now < this.startT) { this.stop(); return; }
     this.state = obj.hold ? 'guard' : 'advance';
     this.moveSpeed = obj.quiet ? 2.3 : this.match.cfg.mode === 'bomb' && !obj.hold ? 4.6 : 3.9;
     const dObj = this.pos.distanceTo(obj.pos);
@@ -241,7 +245,7 @@ export class Bot implements Combatant {
       _b.copy(_a).sub(eye); const dist = _b.length(); wantYaw = Math.atan2(-_b.x, -_b.z); wantPitch = Math.asin(THREE.MathUtils.clamp(_b.y / dist, -1, 1));
       canSee = this.memory(t).visible; this.track += dt;
       // wandering aim error that tightens the longer the target is tracked
-      const mag = D.err * (1 + 1.6 * Math.exp(-this.track / D.settle)) * (1 + Math.min(2, t.speed * 0.16)) * (moving ? 1.4 : 1) * (this.crouch > 0.5 ? 0.85 : 1) * (this.match.time - this.hurtT < 0.6 ? 1.6 : 1);
+      const mag = D.err * (1 + 2.6 * Math.exp(-this.track / D.settle)) * (1 + Math.min(2, t.speed * 0.16)) * (moving ? 1.4 : 1) * (this.crouch > 0.5 ? 0.85 : 1) * (this.match.time - this.hurtT < 0.6 ? 1.6 : 1);
       this.errT -= dt; if (this.errT <= 0) { this.errT = rnd(0.18, 0.45); this.errTX = gauss() * mag; this.errTY = gauss() * mag * 0.7; }
       const k = Math.min(1, dt * 4); this.errYaw += (this.errTX - this.errYaw) * k; this.errPitch += (this.errTY - this.errPitch) * k;
     } else {

@@ -195,7 +195,7 @@ export class Hud {
         if (this.last.sbh !== html) { this.last.sbh = html; e['sb-grid'].innerHTML = html; e['sb-table'].innerHTML = ''; } this.set('sbt', e['sb-title'], 'TRAINING SESSION');
       }
     }
-    this.frames++; this.fpsT += dt;
-    if (this.fpsT >= 0.5) { e.fps.textContent = settings.showFps ? `${Math.round(this.frames / this.fpsT)} FPS` : ''; this.frames = 0; this.fpsT = 0; }
+    this.frames++; const nowMs = performance.now(); // real time, not the game's capped time step
+    if (nowMs - this.fpsT >= 500) { e.fps.textContent = settings.showFps ? `${Math.round(this.frames * 1000 / (nowMs - this.fpsT))} FPS` : ''; this.frames = 0; this.fpsT = nowMs; }
   }
 }

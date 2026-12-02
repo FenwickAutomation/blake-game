@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { patchBake } from '../world/materials';
 import { LASER_HEX, type Attachments, type LaserColor, type OpticId, type WeaponDef } from '../../../shared/weapons';
 
 export interface ReticleUniforms { uRight: { value: THREE.Vector3 }; uUp: { value: THREE.Vector3 }; uFwd: { value: THREE.Vector3 }; uType: { value: number }; uScale: { value: number }; uColor: { value: THREE.Color } }
@@ -31,11 +32,13 @@ function camoTex() {
   g.putImageData(img, 0, 0);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 2); return t;
 }
+/** Light level where the player is standing: (sky + bounce, lamp). Shared by every first-person weapon material. */
+export const VIEW_LIGHT = { value: new THREE.Vector2(1, 0) };
 type Mats = ReturnType<typeof makeMats>;
 let MATS: Mats | null = null;
 function makeMats() {
   const rough = noiseTex(150, 70), prough = noiseTex(190, 60);
-  const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o });
+  const std = (o: THREE.MeshStandardMaterialParameters) => patchBake(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o }), VIEW_LIGHT) as THREE.MeshStandardMaterial;
   return {
     metal: std({ color: 0x24272b, metalness: 0.55, roughness: 1.0, roughnessMap: rough, envMapIntensity: 0.6 }),
     dark: std({ color: 0x101113, metalness: 0.5, roughness: 0.95, roughnessMap: rough, envMapIntensity: 0.6 }),
