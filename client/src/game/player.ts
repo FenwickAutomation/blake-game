@@ -25,6 +25,8 @@ export class Player {
   private vault: { from: THREE.Vector3; to: THREE.Vector3; apex: number; t: number; dur: number; crouchAfter: boolean } | null = null;
   private vaultCheck = 0;
   onDamage: (amount: number, from: THREE.Vector3 | null) => void = () => {};
+  /** Called on each footstep with how loud it was (0..1.35). */
+  onStep: (loud: number) => void = () => {};
   surface: Surface = 'asphalt';
   /** Set by the weapon each frame. */
   adsAmount = 0; adsZoom = 1;
@@ -140,7 +142,8 @@ export class Player {
         _v.copy(this.pos).y += 0.4;
         const h = level.raycast(_v, _down, 1);
         if (h) this.surface = h.surf;
-        audio.footstep(this.surface, this.sprinting ? 1.35 : this.crouch > 0.5 ? 0.22 : this.walking ? 0.3 : 1);
+        const loud = this.sprinting ? 1.35 : this.crouch > 0.5 ? 0.22 : this.walking ? 0.3 : 1;
+        audio.footstep(this.surface, loud); this.onStep(loud);
       }
     } else this.stepDist = Math.min(this.stepDist, 1.2);
 

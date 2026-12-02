@@ -5,14 +5,16 @@ import { LevelBuilder, type LevelData } from './builder';
 import { SURFACES } from './materials';
 import type { Surface } from '../core/audio';
 import { KILLHOUSE_INFO, buildKillhouse } from './maps/killhouse';
+import { NavGrid } from './nav';
 
-export interface RayHit { point: THREE.Vector3; normal: THREE.Vector3; dist: number; surf: Surface }
+export interface RayHit { point: THREE.Vector3; normal: THREE.Vector3; dist: number; surf: Surface; /** true when the ray hit the inside of a surface (it started inside something) */ back: boolean }
 const _ray = new THREE.Ray();
 
 /** A loaded, playable map: scenery, lighting, sky and collision queries. */
 export class Level {
   data!: LevelData;
   sun!: THREE.DirectionalLight;
+  nav!: NavGrid;
   info = KILLHOUSE_INFO;
   private lamps: { light: THREE.PointLight; base: number; flicker: boolean }[] = [];
 
@@ -23,6 +25,7 @@ export class Level {
     const b = new LevelBuilder(assets);
     buildKillhouse(b);
     lv.data = b.build();
+    lv.nav = new NavGrid(lv, lv.data.spawn.pos);
     await assets.settled();
     const scene = gfx.scene;
     scene.add(lv.data.group);
@@ -62,6 +65,11 @@ export class Level {
     return lv;
   }
 
+  /** Quick yes/no: is there a clear line between two points? */
+  clear(a: THREE.Vector3, b: THREE.Vector3): boolean {
+    _ray.origin.copy(a); _ray.direction.copy(b).sub(a); const d = _ray.direction.length(); if (d < 1e-4) return true; _ray.direction.divideScalar(d);
+    return !this.data.bvh.raycastFirst(_ray, THREE.DoubleSide, 0, d - 0.05);
+  }
   update(time: number) {
     for (const l of this.lamps) {
       if (!l.flicker) continue;
@@ -79,7 +87,7 @@ export class Level {
     const idx = this.data.collider.geometry.index!;
     const surf = SURFACES[this.data.surfAttr[idx.getX(h.faceIndex! * 3)]] ?? 'concrete';
     const normal = h.face.normal.clone();
-    if (normal.dot(dir) > 0) normal.negate();
-    return { point: h.point.clone(), normal, dist: h.distance, surf };
+    const back = normal.dot(dir) > 0; if (back) normal.negate();
+    return { point: h.point.clone(), normal, dist: h.distance, surf, back };
   }
 }

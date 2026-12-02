@@ -21,18 +21,17 @@ Open the live Railway link in Chrome or Edge on a computer with a mouse and keyb
 | Flashlight | F |
 | Pause / free the mouse | Esc |
 
-## What is in the game so far (Stage 2 of 8)
+## What is in the game so far (Stage 3 of 8)
 
-- Title screen, loading screen, credits and pause menu.
-- **Nine weapons**: assault rifle, SMG, pump shotgun, marksman rifle, LMG, bolt-action sniper, pistol, revolver and machine pistol - each with its own recoil, sound, handling and reload.
-- **Attachments**: iron sights, red dot, holographic, 2.5x and 4x scopes, suppressor, vertical grip and a laser sight (red, green or purple).
-- **Loadout screen** with a 3D weapon preview you can rotate.
-- **Full settings**: mouse, every key rebindable, field of view, crosshair style and colour, colourblind modes, graphics presets plus individual options, and separate volume sliders.
-- **Full HUD**: health and armour, ammo, weapon icons, compass, timer, kill feed, hit markers, damage indicator and objective marker.
-- One map: the **Training Compound** (firing range, killhouse, catwalk) with a timed course.
-- Movement: lean, crouch, sprint, jump, stairs and **vaulting** over cover and through windows.
+- **AI bots** that find their own way around the map (including stairs and the catwalk), take cover, peek and lean out to shoot, listen for footsteps and gunfire, call out enemies to the team, retreat when hurt and reload behind cover.
+- Bots have personalities (rushers, anchors, marksmen) and four skill levels: Recruit, Regular, Veteran, Elite.
+- **Offline modes**: Team Deathmatch, Free For All, Bomb (attack / defend, plant and defuse, best of 7 with a side swap) and Training.
+- AI teammates fight alongside you, with radio call-outs on screen.
+- Full damage model: headshots, body, limbs, armour, damage drop-off over distance, and bullets that pass through thin walls.
+- **Nine weapons** with attachments (sights and scopes, suppressor, grip, laser), a loadout screen with 3D preview, full settings with rebindable keys, and a full HUD with scoreboard and end-of-match screen.
+- One map so far: the **Training Compound**. Movement includes lean, crouch, sprint, stairs and vaulting.
 
-Extra keys: `1` / `2` or mouse wheel swap weapons, `V` melee, `T` inspect, `L` laser, `Tab` session stats.
+Extra keys: `1` / `2` or mouse wheel swap weapons, `V` melee, `T` inspect, `L` laser, hold `F` to plant or defuse, `Tab` scoreboard.
 
 ## How it is put together
 

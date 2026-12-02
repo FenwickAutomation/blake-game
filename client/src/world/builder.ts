@@ -10,7 +10,10 @@ import type { Surface } from '../core/audio';
 export interface Opening { at: number; width: number; bottom?: number; top?: number }
 export interface BoxOpts { collide?: boolean; visual?: boolean; rotY?: number; shadow?: boolean; surf?: Surface }
 export interface TargetSpot { pos: THREE.Vector3; rotY: number; group: string }
+export interface Site { name: string; min: THREE.Vector3; max: THREE.Vector3; center: THREE.Vector3 }
 export interface LevelData {
+  /** Spawn points: team 0 (blue / attackers), team 1 (orange / defenders in the open), def (defenders inside for bomb mode), ffa (anywhere). */
+  spawns: { t0: THREE.Vector3[]; t1: THREE.Vector3[]; def: THREE.Vector3[]; ffa: THREE.Vector3[] }; sites: Site[];
   group: THREE.Group;
   collider: THREE.Mesh; bvh: MeshBVH; surfAttr: Uint8Array;
   targets: TargetSpot[];
@@ -24,6 +27,9 @@ export class LevelBuilder {
   group = new THREE.Group();
   targets: TargetSpot[] = [];
   spawn = { pos: new THREE.Vector3(), yaw: 0 };
+  spawns = { t0: [] as THREE.Vector3[], t1: [] as THREE.Vector3[], def: [] as THREE.Vector3[], ffa: [] as THREE.Vector3[] }; sites: Site[] = [];
+  spawnAt(kind: 't0' | 't1' | 'def' | 'ffa', pts: [number, number][], y = 0) { for (const [x, z] of pts) this.spawns[kind].push(new THREE.Vector3(x, y, z)); }
+  site(name: string, x0: number, z0: number, x1: number, z1: number, y = 0) { const min = new THREE.Vector3(Math.min(x0, x1), y, Math.min(z0, z1)), max = new THREE.Vector3(Math.max(x0, x1), y + 2.5, Math.max(z0, z1)); this.sites.push({ name, min, max, center: min.clone().add(max).multiplyScalar(0.5).setY(y) }); }
   private visual = new Map<MatName, THREE.BufferGeometry[]>();
   private visualNoShadow = new Map<MatName, THREE.BufferGeometry[]>();
   private col: THREE.BufferGeometry[] = [];
@@ -171,7 +177,7 @@ export class LevelBuilder {
     colGeo.computeBoundingBox();
     return {
       group: this.group, collider, bvh, surfAttr: colGeo.attributes.surf.array as Uint8Array,
-      targets: this.targets, spawn: this.spawn, bounds: colGeo.boundingBox!.clone(),
+      targets: this.targets, spawn: this.spawn, spawns: this.spawns, sites: this.sites, bounds: colGeo.boundingBox!.clone(),
     };
   }
 }

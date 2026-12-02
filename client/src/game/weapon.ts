@@ -28,6 +28,8 @@ export class Weapon {
   private cooldown = 0; private cycleT = -1; private cycleStage = 0; private shotIndex = 0; private sinceShot = 1; private fireBuffer = 0;
   private kickZ = 0; private kickRot = 0; private kickVel = 0; private kickRotVel = 0;
   private swayX = 0; private swayY = 0; private sprintT = 0; private time = Math.random() * 10; private rollKick = 0; private cylAngle = 0; private cylTarget = 0;
+  /** Set while the same key is being used to plant / defuse. */
+  blockLight = false;
   private meleeT = -1; private meleeHit = false; private hidden = false;
   private spot: THREE.SpotLight;
   zoom: number;
@@ -74,7 +76,7 @@ export class Weapon {
     const wantFire = ready && input.held('fire'), fireHit = ready && input.hit('fire');
     if (fireHit) this.fireBuffer = 0.12; else this.fireBuffer -= dt;
     // ---- toggles ----
-    if (ready && input.hit('flashlight')) { this.flashlightOn = !this.flashlightOn; this.audio.flashlight(); }
+    if (ready && input.hit('flashlight') && !this.blockLight) { this.flashlightOn = !this.flashlightOn; this.audio.flashlight(); }
     if (ready && input.hit('laser') && this.att.laser) { this.laserOn = !this.laserOn; this.audio.flashlight(); }
     this.spot.intensity = this.flashlightOn && this.holder.visible ? 190 : 0;
     if (rig.flashlight) (rig.flashlight.material as THREE.MeshStandardMaterial).emissiveIntensity = this.flashlightOn ? 14 : 0;

@@ -59,22 +59,22 @@ async function boot() {
   await wait(350);
 
   // ---- menu ----
-  let pauseShown = false, grace = 0;
+  let pauseShown = false, grace = 0, ended = false;
   const capture = () => { grace = performance.now() + 900; input.lock(); };
   const menu = new Menu(audio, input, preview, {
-    play: async () => {
-      if (mode !== 'menu') return; mode = 'loading';
+    play: async (cfg) => {
+      if (mode === 'loading') return; const fromGame = mode === 'game'; mode = 'loading'; ended = false; menu.showEnd(null);
       capture(); // must happen right inside the click
       fade(true); await wait(500);
       menu.closePanels(); show('title', false); audio.setMusic(false); audio.setAmbience(true);
-      game.setVisible(true); game.respawn(); gfx.baseVignette = 0.5;
+      show('pause', false); pauseShown = false; game.setVisible(true); game.start(cfg); gfx.baseVignette = 0.5; void fromGame;
       show('hud', true); grace = performance.now() + 900; mode = 'game'; fade(false); hud.showControls();
     },
     resume: () => { menu.showLoadout(false); capture(); },
-    restart: () => { menu.showLoadout(false); game.respawn(); capture(); },
+    restart: () => { menu.showLoadout(false); game.start(game.cfg); capture(); },
     quitToMenu: async () => {
-      if (mode !== 'game') return; mode = 'loading';
-      fade(true); await wait(450);
+      if (mode !== 'game') return; mode = 'loading'; ended = false; menu.showEnd(null);
+      fade(true); await wait(450); game.start({ mode: 'training', difficulty: 'regular', teamSize: 1 });
       show('pause', false); pauseShown = false; show('hud', false); menu.closePanels(); menu.showLoadout(false); game.setVisible(false);
       audio.setAmbience(false); audio.setMusic(true); gfx.baseVignette = 0.7; menuT = 0;
       mode = 'menu'; show('title', true); fade(false);
@@ -83,6 +83,7 @@ async function boot() {
   });
   // Clicking the game view while the mouse is free captures it again.
   gfx.renderer.domElement.addEventListener('click', () => { if (mode === 'game' && !input.locked) capture(); });
+  game.onMatchEnd = (r) => { ended = true; setTimeout(() => { if (!ended) return; input.unlock(); show('pause', false); pauseShown = false; menu.showEnd(r, game.cfg.mode === 'ffa'); }, 1800); };
   const startAudio = () => { audio.start(); if (mode === 'menu') audio.setMusic(true); };
   addEventListener('pointerdown', startAudio); addEventListener('keydown', startAudio);
 
@@ -120,7 +121,7 @@ async function boot() {
     if (mode === 'menu') { menuT += dt; placeMenuCamera(menuT); game.update(dt, time, false, true); }
     else if (mode === 'game') {
       // The pause menu simply follows the mouse capture state (Esc releases the mouse).
-      const paused = !input.locked && now > grace;
+      const paused = !input.locked && now > grace && !ended;
       if (paused !== pauseShown) { pauseShown = paused; show('pause', paused); if (paused) audio.ui('back'); else { menu.closePanels(); menu.showLoadout(false); } }
       game.update(dt, time, input.locked, false);
     }
@@ -130,7 +131,7 @@ async function boot() {
     input.endFrame();
   }
   frame();
-  (window as any).__dbg = { game, gfx, level, loadout, input, sim: (sec: number) => { for (let i = 0; i < sec * 60; i++) { time += 1 / 60; game.update(1 / 60, time, true, false); } } };
+  (window as any).__dbg = { game, gfx, level, loadout, input, menu, sim: (sec: number) => { for (let i = 0; i < sec * 60; i++) { time += 1 / 60; game.update(1 / 60, time, true, false); } } };
   addEventListener('beforeunload', () => saveSettings());
 }
 boot();

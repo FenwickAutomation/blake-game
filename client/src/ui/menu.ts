@@ -1,13 +1,16 @@
 // Title screen, pause menu, loadout screen and the settings / credits panels.
-import { settings, saveSettings, applyPreset, loadout, saveLoadout, keyName, ACTIONS, DEFAULT_BINDS, CROSSHAIR_COLORS, type Action, type Quality, type GfxOptions } from '../core/settings';
+import { settings, saveSettings, applyPreset, loadout, saveLoadout, keyName, store, ACTIONS, DEFAULT_BINDS, CROSSHAIR_COLORS, type Action, type Quality, type GfxOptions } from '../core/settings';
 import type { AudioEngine } from '../core/audio';
 import type { Input } from '../core/input';
 import type { WeaponPreview } from './preview';
 import { GAME_VERSION } from '../../../shared/protocol';
+import { DIFFS, MODES, type Difficulty, type MatchConfig, type ModeId } from '../ai/types';
+import { Hud } from './hud';
+import type { MatchResult } from '../game/match';
 import { WEAPONS, PRIMARIES, SECONDARIES, OPTICS, statBars, type WeaponDef, type OpticId, type LaserColor } from '../../../shared/weapons';
 
 const $ = (id: string) => document.getElementById(id)!;
-export interface MenuActions { play: () => void; resume: () => void; restart: () => void; quitToMenu: () => void; gfxChanged: () => void }
+export interface MenuActions { play: (cfg: MatchConfig) => void; resume: () => void; restart: () => void; quitToMenu: () => void; gfxChanged: () => void }
 type Tab = 'controls' | 'gameplay' | 'graphics' | 'audio';
 
 export class Menu {
@@ -15,11 +18,12 @@ export class Menu {
   private open: string | null = null; private tab: Tab = 'controls';
   private loTab: 'primary' | 'secondary' = 'primary';
   loadoutOpen = false;
+  cfg: MatchConfig = { mode: 'tdm', difficulty: 'regular', teamSize: 3, ...store.get<Partial<MatchConfig>>('match', {}) };
 
   constructor(private audio: AudioEngine, private input: Input, private preview: WeaponPreview, private act: MenuActions) {
-    $('ver').textContent = `v${GAME_VERSION} · Stage 2 build`;
+    $('ver').textContent = `v${GAME_VERSION} · Stage 3 build`;
     this.build($('menu'), [
-      { id: 'play', label: 'PLAY OFFLINE', primary: true, run: () => act.play() },
+      { id: 'play', label: 'PLAY OFFLINE', primary: true, run: () => this.toggle('play', this.titlePanel) },
       { id: 'mp', label: 'MULTIPLAYER', soon: true },
       { id: 'loadout', label: 'LOADOUT', run: () => this.showLoadout(true) },
       { id: 'ops', label: 'OPERATORS', soon: true },
@@ -35,6 +39,7 @@ export class Menu {
       { id: 'psettings', label: 'SETTINGS', run: () => this.toggle('settings', this.pausePanel) },
       { id: 'pquit', label: 'QUIT TO MENU', run: () => act.quitToMenu() },
     ]);
+    this.click($('end-again'), () => act.play(this.cfg), 'start'); this.click($('end-menu'), () => act.quitToMenu());
     $('lo-back').addEventListener('click', () => { this.audio.ui('back'); this.showLoadout(false); });
     addEventListener('keydown', (e) => { if (e.code === 'Escape' && this.loadoutOpen && !this.input.capture) this.showLoadout(false); });
     addEventListener('resize', () => this.preview.resize());
@@ -59,12 +64,36 @@ export class Menu {
     if (was === kind) { this.audio.ui('back'); return; }
     this.open = kind; this.render(kind, panel);
     panel.classList.add('open'); panel.scrollTop = 0;
-    const id = { settings: panel === this.titlePanel ? 'settings' : 'psettings', credits: 'credits', quit: 'quit' }[kind]!;
+    const id = { settings: panel === this.titlePanel ? 'settings' : 'psettings', credits: 'credits', quit: 'quit', play: 'play' }[kind]!;
     document.querySelector(`.mi[data-id="${id}"]`)?.classList.add('active');
   }
   private render(kind: string, panel: HTMLElement) {
     panel.innerHTML = '';
-    if (kind === 'settings') this.settingsPanel(panel); else if (kind === 'credits') this.creditsPanel(panel); else this.quitPanel(panel);
+    if (kind === 'play') this.playPanel(panel); else if (kind === 'settings') this.settingsPanel(panel); else if (kind === 'credits') this.creditsPanel(panel); else this.quitPanel(panel);
+  }
+
+  // ------------------------------------------------------------------ operation setup
+  private playPanel(p: HTMLElement) {
+    const c = this.cfg, redo = () => { store.set('match', c); this.render('play', p); };
+    p.insertAdjacentHTML('beforeend', '<h3>PLAY OFFLINE</h3><div class="sub">You and AI teammates against AI enemies. No internet needed.</div><h4>MODE</h4><div class="modes"></div>');
+    const modes = p.querySelector('.modes')!;
+    for (const id of ['tdm', 'bomb', 'ffa', 'training'] as ModeId[]) { const b = document.createElement('button'); b.className = 'mcard' + (c.mode === id ? ' on' : ''); b.innerHTML = `<b>${MODES[id].name}</b><span>${MODES[id].desc}</span>`; this.click(b, () => { c.mode = id; redo(); }); modes.appendChild(b); }
+    const seg = <T extends string | number>(title: string, opts: [T, string][], cur: T, set: (v: T) => void, note = '') => {
+      p.insertAdjacentHTML('beforeend', `<h4>${title}</h4>`); const box = document.createElement('div'); box.className = 'seg'; box.style.display = 'flex';
+      for (const [v, name] of opts) { const b = document.createElement('button'); b.textContent = name; if (v === cur) b.classList.add('on'); this.click(b, () => { set(v); redo(); }); box.appendChild(b); }
+      p.appendChild(box); if (note) p.insertAdjacentHTML('beforeend', `<p class="note" style="margin-top:8px">${note}</p>`);
+    };
+    if (c.mode !== 'training') {
+      seg<Difficulty>('ENEMY SKILL', (Object.keys(DIFFS) as Difficulty[]).map((d) => [d, DIFFS[d].label]), c.difficulty, (v) => { c.difficulty = v; }, DIFFS[c.difficulty].blurb);
+      seg<number>(c.mode === 'ffa' ? 'PLAYERS' : 'TEAM SIZE', [1, 2, 3, 4, 5].map((n) => [n, c.mode === 'ffa' ? String(n * 2) : `${n} v ${n}`]), c.teamSize, (v) => { c.teamSize = v; }, c.mode === 'ffa' ? 'You plus bots, everyone against everyone.' : 'You are on BLUE. The rest of your team are AI.');
+    }
+    p.insertAdjacentHTML('beforeend', '<h4>MAP</h4><p><b style="color:#fff">TRAINING COMPOUND</b> — more maps arrive in the next stages.</p>');
+    const go = document.createElement('button'); go.className = 'btn go'; go.textContent = 'DEPLOY'; this.click(go, () => this.act.play({ ...c }), 'start'); p.appendChild(go);
+  }
+  showEnd(r: MatchResult | null, ffa = false) {
+    $('endscreen').classList.toggle('show', !!r); if (!r) return;
+    const t = $('end-title'); t.textContent = r.title; t.className = r.win ? 'win' : 'lose'; $('end-sub').textContent = r.sub; $('end-mvp').innerHTML = `MVP  <b>${r.mvp}</b>`;
+    $('end-table').innerHTML = Hud.tableHtml(r.rows, ffa);
   }
 
   // ------------------------------------------------------------------ settings
@@ -117,7 +146,7 @@ export class Menu {
           this.click(b, () => {
             draw(); const btn = grid.querySelector(`button[data-a="${a}"]`) as HTMLElement; btn.textContent = 'PRESS A KEY…'; btn.classList.add('listen');
             this.input.capture = (code) => {
-              if (code !== 'Escape') { for (const o of Object.keys(S.binds) as Action[]) if (o !== a && S.binds[o] === code) S.binds[o] = ''; S.binds[a] = code; saveSettings(); this.audio.ui('click'); }
+              if (code !== 'Escape') { const share = (x: Action, y: Action) => (x === 'interact' && y === 'flashlight') || (x === 'flashlight' && y === 'interact'); for (const o of Object.keys(S.binds) as Action[]) if (o !== a && S.binds[o] === code && !share(o, a)) S.binds[o] = ''; S.binds[a] = code; saveSettings(); this.audio.ui('click'); }
               draw();
             };
           });

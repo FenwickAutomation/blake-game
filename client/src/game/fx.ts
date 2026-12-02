@@ -90,7 +90,7 @@ export class Fx {
   }
   resize(h: number, fov: number) { const s = h / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)); this.dust.setScale(s); this.sparks.setScale(s); }
 
-  muzzle(pos: THREE.Vector3, power = 1) { this.muzzleLight.position.copy(pos); this.muzzleLight.intensity = 28 * power; this.muzzleT = 0.05; }
+  muzzle(pos: THREE.Vector3, power = 1) { this.muzzleLight.position.copy(pos); this.muzzleLight.intensity = 28 * power; this.muzzleLight.distance = 14; this.muzzleT = 0.05; }
   tracer(from: THREE.Vector3, to: THREE.Vector3) {
     const t = this.tracers.find((x) => x.t < 0); if (!t) return;
     t.from.copy(from); t.dir.copy(to).sub(from); t.dist = t.dir.length(); if (t.dist < 3) return; t.dir.divideScalar(t.dist); t.t = 0;
@@ -116,6 +116,19 @@ export class Fx {
     const ns = surf === 'metal' ? 12 : surf === 'concrete' || surf === 'asphalt' ? 3 : 0;
     for (let i = 0; i < ns; i++) { _v.copy(normal).multiplyScalar(2 + Math.random() * 5); _v.x += rnd(5); _v.y += rnd(5); _v.z += rnd(5); this.sparks.emit(point, _v, 0.12 + Math.random() * 0.25, 0.012 + Math.random() * 0.012, 6, 3.4, 1, 1, 9.8, 1.5); }
     if (sound) this.audio.impact(surf, point);
+  }
+  /** Small dark-red puff when a person is hit. */
+  blood(point: THREE.Vector3, dir: THREE.Vector3) {
+    const rnd = (k: number) => (Math.random() - 0.5) * k;
+    for (let i = 0; i < 7; i++) { _v.copy(dir).multiplyScalar(-0.6 + Math.random() * 2.2); _v.x += rnd(1.6); _v.y += rnd(1.6) + 0.3; _v.z += rnd(1.6); this.dust.emit(point, _v, 0.25 + Math.random() * 0.3, 0.02 + Math.random() * 0.035, 0.33, 0.02, 0.02, 0.85, 6, 2.5, 0.1); }
+    _v.set(0, 0.3, 0); this.dust.emit(point, _v, 0.35, 0.09, 0.3, 0.03, 0.03, 0.3, 0, 3, 0.5);
+  }
+  explosion(point: THREE.Vector3) {
+    const rnd = (k: number) => (Math.random() - 0.5) * k; _v2.copy(point); _v2.y += 0.5;
+    for (let i = 0; i < 60; i++) { _v.set(rnd(9), Math.random() * 6, rnd(9)); this.dust.emit(_v2, _v, 1.2 + Math.random() * 1.6, 0.5 + Math.random() * 0.7, 0.16, 0.15, 0.14, 0.55, -0.4, 1.6, 1.2); }
+    for (let i = 0; i < 90; i++) { _v.set(rnd(26), Math.random() * 16, rnd(26)); this.sparks.emit(_v2, _v, 0.3 + Math.random() * 0.8, 0.03 + Math.random() * 0.05, 9, 4.5, 1.2, 1, 9.8, 1.2); }
+    for (let i = 0; i < 24; i++) { _v.set(rnd(5), 1 + Math.random() * 3, rnd(5)); this.sparks.emit(_v2, _v, 0.25 + Math.random() * 0.25, 0.7 + Math.random() * 0.8, 6, 2.6, 0.6, 0.8, 0, 3, 2); }
+    this.muzzleLight.position.copy(_v2); this.muzzleLight.intensity = 600; this.muzzleLight.distance = 40; this.muzzleT = 0.18;
   }
   /** Bright ring of sparks for steel targets. */
   steelHit(point: THREE.Vector3, normal: THREE.Vector3) {

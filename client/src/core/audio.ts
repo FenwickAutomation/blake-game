@@ -62,14 +62,18 @@ export class AudioEngine {
 
   // ---- building blocks -------------------------------------------------
   /** Output node for a sound: positional if a world position is given. */
-  private out(pos?: THREE.Vector3, wet = 0): AudioNode {
+  private out(pos?: THREE.Vector3, wet = 0, occluded = false): AudioNode {
     const g = this.ctx.createGain();
     let tail: AudioNode = g;
+    if (occluded) { // muffled through walls
+      const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 650; lp.Q.value = 0.5; const att = this.ctx.createGain(); att.gain.value = 0.6;
+      tail.connect(lp); lp.connect(att); tail = att;
+    }
     if (pos) {
       const p = this.ctx.createPanner();
       p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 2.5; p.rolloffFactor = 1.1; p.maxDistance = 80;
       p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z;
-      g.connect(p); tail = p;
+      tail.connect(p); tail = p;
     }
     tail.connect(this.sfx);
     if (wet > 0) { const w = this.ctx.createGain(); w.gain.value = wet; tail.connect(w); w.connect(this.reverb); }
@@ -98,7 +102,7 @@ export class AudioEngine {
 
   // ---- game sounds -----------------------------------------------------
   /** Layered gunshot: crack + body + tail + low thump, tuned per weapon class. */
-  gunshot(cls: string, suppressed = false, pos?: THREE.Vector3) {
+  gunshot(cls: string, suppressed = false, pos?: THREE.Vector3, occluded = false) {
     if (!this.started) return;
     //            pitch  body   tail  thump  thumpHz tailLen crack
     const P: Record<string, number[]> = {
@@ -109,14 +113,14 @@ export class AudioEngine {
     const [pitch, body, tail, thump, thumpHz, tailLen, crack] = P[cls] ?? P.ar;
     const r = (0.94 + Math.random() * 0.12) * pitch;
     if (suppressed) {
-      const o = this.out(pos, 0.12);
+      const o = this.out(pos, 0.12, occluded);
       this.burst(o, { dur: 0.09, gain: 0.5 * body, type: 'bandpass', f0: 1500 * r, f1: 500, q: 0.9 });
       this.burst(o, { dur: 0.16, gain: 0.22, f0: 900 * r, f1: 200 });
       this.tone(o, { dur: 0.07, gain: 0.3 * thump, f0: thumpHz * 0.8, f1: 50, type: 'triangle' });
       this.burst(o, { t: 0.012, dur: 0.04, gain: 0.3, type: 'bandpass', f0: 3200, q: 5 });
       return;
     }
-    const o = this.out(pos, 0.5 + tail * 0.25);
+    const o = this.out(pos, 0.5 + tail * 0.25, occluded);
     this.burst(o, { dur: 0.05, gain: crack, type: 'highpass', f0: 2200 * r, q: 0.5 });
     this.burst(o, { dur: 0.16 + tailLen * 0.1, gain: body, f0: 5200 * r, f1: 500 * pitch, q: 0.8 });
     this.burst(o, { dur: tailLen, gain: tail, f0: 1300 * r, f1: 160 });
@@ -135,9 +139,9 @@ export class AudioEngine {
     else if (part === 'pump') { this.burst(o, { dur: 0.07, gain: 0.5, type: 'bandpass', f0: 1100, q: 2.5 }); this.burst(o, { t: 0.02, dur: 0.05, gain: 0.4, type: 'bandpass', f0: 2600, q: 4 }); this.tone(o, { dur: 0.07, gain: 0.14, f0: 300, f1: 170, type: 'triangle' }); }
     else this.burst(o, { dur: 0.22, gain: 0.07, type: 'bandpass', f0: 1100, f1: 2400, q: 0.8, attack: 0.08 });
   }
-  footstep(surf: Surface, loud: number) {
+  footstep(surf: Surface, loud: number, pos?: THREE.Vector3, occluded = false) {
     if (!this.started || loud <= 0.01) return;
-    const o = this.out(); const r = 0.85 + Math.random() * 0.3; const g = 0.2 * loud;
+    const o = this.out(pos, 0, occluded); const r = 0.85 + Math.random() * 0.3; const g = 0.2 * loud;
     switch (surf) {
       case 'wood': this.burst(o, { dur: 0.09, gain: g * 1.3, f0: 900 * r, f1: 200 }); this.tone(o, { dur: 0.09, gain: g * 0.9, f0: 150 * r, f1: 80 }); break;
       case 'metal': this.burst(o, { dur: 0.07, gain: g, type: 'bandpass', f0: 1800 * r, q: 2 }); this.tone(o, { dur: 0.22, gain: g * 0.5, f0: 420 * r, type: 'triangle' }); this.tone(o, { dur: 0.16, gain: g * 0.3, f0: 987 * r }); break;
@@ -170,6 +174,11 @@ export class AudioEngine {
   melee(hit: boolean) { if (!this.started) return; const o = this.out(); this.burst(o, { dur: 0.14, gain: 0.16, type: 'bandpass', f0: 500, f1: 1800, q: 0.8, attack: 0.05 }); if (hit) { this.burst(o, { t: 0.02, dur: 0.07, gain: 0.6, f0: 900, f1: 200 }); this.tone(o, { t: 0.02, dur: 0.1, gain: 0.4, f0: 130, f1: 60 }); } }
   hurt(amount: number) { if (!this.started) return; const o = this.out(); const g = Math.min(0.5, 0.2 + amount / 120); this.tone(o, { dur: 0.16, gain: g, f0: 150, f1: 60, type: 'triangle' }); this.burst(o, { dur: 0.1, gain: g * 0.8, f0: 700, f1: 200 }); }
   vault() { if (!this.started) return; const o = this.out(); this.burst(o, { dur: 0.25, gain: 0.1, type: 'bandpass', f0: 700, f1: 1700, q: 0.7, attack: 0.1 }); this.burst(o, { t: 0.12, dur: 0.06, gain: 0.2, f0: 600, f1: 200 }); }
+  kill() { if (!this.started) return; const o = this.ctx.createGain(); o.connect(this.sfx); this.tone(o, { dur: 0.09, gain: 0.16, f0: 880, type: 'triangle' }); this.tone(o, { t: 0.07, dur: 0.16, gain: 0.16, f0: 1320, type: 'triangle' }); }
+  /** Team radio blip (uses the Voice volume). */
+  radio() { if (!this.started) return; const o = this.ctx.createGain(); o.gain.value = settings.voice; o.connect(this.sfx); this.burst(o, { dur: 0.05, gain: 0.12, type: 'bandpass', f0: 2400, q: 3 }); this.tone(o, { t: 0.04, dur: 0.05, gain: 0.06, f0: 1700, type: 'square' }); this.burst(o, { t: 0.1, dur: 0.12, gain: 0.05, type: 'bandpass', f0: 1800, q: 1 }); }
+  beep(pos: THREE.Vector3) { if (!this.started) return; const o = this.out(pos); this.tone(o, { dur: 0.07, gain: 0.5, f0: 2300, type: 'square' }); }
+  explosion(pos: THREE.Vector3) { if (!this.started) return; const o = this.out(pos, 0.9); this.burst(o, { dur: 1.6, gain: 2.2, f0: 2600, f1: 60, q: 0.6 }); this.burst(o, { dur: 0.25, gain: 1.6, type: 'highpass', f0: 900 }); this.tone(o, { dur: 1.2, gain: 1.8, f0: 90, f1: 28, type: 'triangle' }); this.burst(o, { t: 0.3, dur: 2.2, gain: 0.5, f0: 500, f1: 80 }); }
   flashlight() { if (!this.started) return; this.burst(this.out(), { dur: 0.025, gain: 0.3, type: 'bandpass', f0: 2800, q: 6 }); }
   cloth() { if (!this.started) return; this.burst(this.out(), { dur: 0.18, gain: 0.05, type: 'bandpass', f0: 900, f1: 1800, q: 0.7, attack: 0.06 }); }
   ui(kind: 'hover' | 'click' | 'back' | 'start' | 'complete') {

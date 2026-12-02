@@ -11,6 +11,9 @@ import { Weapon, type ShotInfo } from './weapon';
 import { Fx } from './fx';
 import { Target, type TargetHit } from './targets';
 import type { Hud } from '../ui/hud';
+import { Match, type MatchResult } from './match';
+import type { Combatant, MatchConfig } from '../ai/types';
+import type { Bot } from '../ai/bot';
 
 const OBJECTIVE = new THREE.Vector3(-2, 1.3, 6.3);
 
@@ -19,11 +22,16 @@ export class Game {
   private course = { running: false, time: 0, done: false, doneTimer: 0 };
   shots = 0; hits = 0; headshots = 0;
   private visible = false; private deadTimer = 0;
+  match: Match | null = null; cfg: MatchConfig = { mode: 'training', difficulty: 'regular', teamSize: 3 };
+  onMatchEnd: (r: MatchResult) => void = () => {};
+  private endShown = false; private killer: Combatant | null = null; private deathEye = new THREE.Vector3(); private deathT = 0;
 
   constructor(private gfx: Gfx, private input: Input, private audio: AudioEngine, private level: Level, private hud: Hud) {
     this.fx = new Fx(gfx.scene, audio);
     for (const s of level.data.targets) { const t = new Target(s, s.group === 'range' ? 3.5 : 0); this.targets.push(t); gfx.scene.add(t.root); }
     this.player.onDamage = (amount, from) => { hud.damage(from); gfx.hurt(amount); audio.hurt(amount); };
+    this.player.onStep = (loud) => { if (this.match) this.match.sound(this.player.pos, 3 + loud * 13, this.match.me); };
+    hud.cam = gfx.camera;
     this.buildWeapons();
     this.respawn();
   }
@@ -41,6 +49,17 @@ export class Game {
     });
     this.cur = 0; this.pending = -1;
     if (this.visible) this.weapon.draw();
+  }
+  /** Begin a session: training (targets) or a match against bots. */
+  start(cfg: MatchConfig) {
+    this.cfg = cfg; this.match?.dispose(); this.match = null; this.endShown = false; this.killer = null;
+    for (const t of this.targets) t.root.visible = cfg.mode === 'training';
+    this.respawn();
+    if (cfg.mode !== 'training') {
+      this.match = new Match(cfg, { level: this.level, fx: this.fx, audio: this.audio, hud: this.hud, player: this.player, scene: this.gfx.scene, camera: this.gfx.camera,
+        onPlayerSpawn: () => { for (const w of this.weapons) w.refill(); if (this.cur !== 0) { this.weapons[this.cur].setVisible(false); this.cur = 0; } this.pending = -1; if (this.visible) this.weapon.draw(); this.killer = null; },
+        onPlayerDeath: (k) => { this.killer = k; this.deathEye.copy(this.gfx.camera.position); this.deathT = 0; for (const w of this.weapons) w.setVisible(false); this.fx.laser(null); } });
+    }
   }
   setVisible(v: boolean) { this.visible = v; for (const w of this.weapons) w.setVisible(false); if (v) this.weapon.draw(); else this.fx.laser(null); }
   respawn() {
@@ -75,6 +94,7 @@ export class Game {
   }
   private shoot(w: Weapon, s: ShotInfo) {
     this.shots++;
+    if (this.match) { this.fx.muzzle(s.muzzle, s.suppressed ? 0.25 : 1); this.match.shoot(this.match.me, s.origin, s.dirs, w.def, s.muzzle, s.suppressed); return; }
     this.fx.muzzle(s.muzzle, s.suppressed ? 0.25 : 1);
     let counted = false;
     s.dirs.forEach((dir, i) => {
@@ -86,9 +106,26 @@ export class Game {
       else if (wall) this.fx.impact(wall.point, wall.normal, wall.surf, true, i < 2);
     });
   }
+  /** Camera while dead: slump where you fell and look at the killer, or follow a teammate in round modes. */
+  private deathCam(dt: number) {
+    const cam = this.gfx.camera, m = this.match; this.deathT += dt;
+    const mate = m && this.cfg.mode === 'bomb' && this.deathT > 1.8 ? m.spectateTarget() : null;
+    if (mate) {
+      const head = mate.eye(new THREE.Vector3()), back = new THREE.Vector3(Math.sin(mate.aimYaw), 0.25, Math.cos(mate.aimYaw)).normalize();
+      const h = this.level.raycast(head, back, 2.6), d = h ? Math.max(0.4, h.dist - 0.25) : 2.4;
+      cam.position.lerp(head.clone().addScaledVector(back, d), Math.min(1, dt * 8)); cam.rotation.set(-0.12 + mate.aimPitch * 0.5, mate.aimYaw, 0);
+    } else {
+      const floor = this.player.pos.y + 0.35; this.deathEye.y += (floor - this.deathEye.y) * Math.min(1, dt * 5); cam.position.copy(this.deathEye);
+      if (this.killer) { const k = this.killer.pos, yaw = Math.atan2(-(k.x - cam.position.x), -(k.z - cam.position.z)); let dy = yaw - cam.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2; cam.rotation.y += dy * Math.min(1, dt * 3); }
+      cam.rotation.x += (0.1 - cam.rotation.x) * Math.min(1, dt * 3); cam.rotation.z += (0.45 - cam.rotation.z) * Math.min(1, dt * 4);
+    }
+    const fov = settings.fov; if (Math.abs(cam.fov - fov) > 0.01) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 10); cam.updateProjectionMatrix(); }
+    this.player.adsAmount = 0;
+  }
   private melee() {
     const cam = this.gfx.camera, o = cam.getWorldPosition(new THREE.Vector3()), d = cam.getWorldDirection(new THREE.Vector3());
-    const wall = this.level.raycast(o, d, 1.7), t = this.hitTargets(o, d, wall ? wall.dist : 1.7);
+    const wall = this.level.raycast(o, d, 1.7), t = this.match ? null : this.hitTargets(o, d, wall ? wall.dist : 1.7);
+    if (this.match) for (const c of this.match.all) { if (c.isPlayer || !c.alive || !this.match.enemies(this.match.me, c)) continue; const r = (c as Bot).op.raycast(o, d, wall ? wall.dist : 1.9); if (r) { this.match.hurt(c, 120, this.match.me, false, o, this.weapon.def.id); this.hud.hitmarker(false); this.audio.melee(true); this.fx.blood(o.clone().addScaledVector(d, r.dist), d); return; } }
     if (t) { this.dropTarget(t, this.weapon); this.audio.melee(true); }
     else if (wall) { this.fx.impact(wall.point, wall.normal, wall.surf, false, false); this.audio.melee(true); this.audio.impact(wall.surf, wall.point); }
     else this.audio.melee(false);
@@ -100,10 +137,17 @@ export class Game {
     for (const t of this.targets) t.update(dt);
     this.fx.update(dt);
     if (menuCam) return;
-    if (p.health <= 0) { // training: get back up after a moment
-      this.deadTimer += dt; if (this.deadTimer > 1.6) { this.respawn(); this.hud.courseReset(); }
-      active = false;
+    const m = this.match;
+    if (m) {
+      m.update(dt); m.me.weaponId = this.weapon.def.id; m.me.lightOn = this.weapon.flashlightOn || (this.weapon.att.laser && this.weapon.laserOn);
+      if (m.ended && !this.endShown) { this.endShown = true; this.onMatchEnd(m.ended); }
+      if (m.frozen || m.ended) active = false;
     }
+    const dead = m ? !m.me.alive : p.health <= 0;
+    if (dead && !m) { // training: get back up after a moment
+      this.deadTimer += dt; if (this.deadTimer > 1.6) { this.respawn(); this.hud.courseReset(); }
+    }
+    if (dead) active = false;
     if (active) {
       if (this.input.hit('primary')) this.switchTo(0); else if (this.input.hit('secondary')) this.switchTo(1);
       else if (this.input.hit('swap') || this.input.keyHit(settings.binds.swap === 'WheelDown' ? 'WheelUp' : '')) this.switchTo(1 - this.cur);
@@ -111,8 +155,10 @@ export class Game {
     }
     if (this.pending >= 0 && this.weapon.raise <= 0) { this.weapon.setVisible(false); this.cur = this.pending; this.pending = -1; this.weapon.draw(); }
     const w = this.weapon;
-    w.update(dt, this.input, p, active);
-    p.applyCamera(cam, time);
+    const act = m && active ? m.playerAction() : null; w.blockLight = !!act;
+    if (act && this.input.held('interact')) m!.interact(m!.me, act);
+    w.update(dt, this.input, p, active && !(act && this.input.held('interact')));
+    if (!dead) p.applyCamera(cam, time); else this.deathCam(dt);
     const fov = settings.fov / THREE.MathUtils.lerp(1, p.adsZoom, p.adsAmount) + (p.sprinting ? 3 * p.moveAmount : 0);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 18); cam.updateProjectionMatrix(); this.fx.resize(innerHeight, cam.fov); }
     // laser sight
@@ -128,13 +174,16 @@ export class Game {
     const total = this.targets.filter((t) => t.group === 'course').length, down = this.targets.filter((t) => t.group === 'course' && t.down).length;
     const tags: string[] = []; if (w.att.suppressor) tags.push('SUPP'); if (w.att.laser) tags.push(w.laserOn ? 'LASER' : 'LASER OFF'); if (w.flashlightOn) tags.push('LIGHT');
     const inside = p.pos.x > -6 && p.pos.x < 14 && p.pos.z > -12 && p.pos.z < 6;
-    this.hud.objective(cam, !this.course.running && !this.course.done && !inside && down === 0 ? OBJECTIVE : null, 'KILLHOUSE', p.pos);
+    this.hud.objective(cam, !m && !this.course.running && !this.course.done && !inside && down === 0 ? OBJECTIVE : null, 'KILLHOUSE', p.pos);
+    const mh = m ? m.hudState() : null, sb = (active || dead) && this.input.held('scoreboard');
     this.hud.update(dt, {
       slots: this.weapons.map((x) => ({ id: x.def.id, name: x.def.name, ammo: x.ammo, reserve: x.reserve, mag: x.def.mag })), active: this.pending >= 0 ? this.pending : this.cur,
       fireMode: w.fireMode, tags, health: p.health, armour: p.armour, spread: w.currentSpread + p.moveAmount * 1.2, ads: p.adsAmount, reloading: w.reloading, yaw: p.yaw,
       courseTime: this.course.time, courseRunning: this.course.running, targetsDown: down, targetsTotal: total, lean: p.lean, crouch: p.crouch, sprint: p.sprinting, fov: cam.fov,
-      best: store.get<number>('best:compound', 0), prompt: p.canVault && !p.vaulting ? `<kbd>${keyName(settings.binds.jump)}</kbd> VAULT` : '',
-      shots: this.shots, hits: this.hits, headshots: this.headshots, scoreboard: active && this.input.held('scoreboard'),
+      best: store.get<number>('best:compound', 0),
+      prompt: act ? `HOLD <kbd>${keyName(settings.binds.interact)}</kbd> TO ${act === 'plant' ? 'PLANT BOMB' : 'DEFUSE'}` : p.canVault && !p.vaulting && !dead ? `<kbd>${keyName(settings.binds.jump)}</kbd> VAULT` : '',
+      shots: this.shots, hits: this.hits, headshots: this.headshots, scoreboard: sb, dead,
+      match: mh ? { ...mh, rows: sb ? m!.rows() : [], ffa: this.cfg.mode === 'ffa' } : null,
     }, cam.position);
   }
 }

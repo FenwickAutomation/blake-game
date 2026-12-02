@@ -7,6 +7,9 @@ export interface HudState {
   slots: SlotState[]; active: number; fireMode: string; tags: string[]; health: number; armour: number; spread: number; ads: number; reloading: boolean; yaw: number;
   courseTime: number; courseRunning: boolean; targetsDown: number; targetsTotal: number; lean: number; crouch: number; sprint: boolean; fov: number; best: number;
   prompt: string; shots: number; hits: number; headshots: number; scoreboard: boolean;
+  /** Set while playing a match against bots. */
+  match?: { label: string; clock: string; left: string; right: string; pipsA: boolean[] | null; pipsB: boolean[] | null; markers: { pos: THREE.Vector3; label: string }[]; progress: { label: string; value: number } | null; sub: string; rows: { name: string; team: number; k: number; d: number; score: number; me: boolean; alive: boolean }[]; ffa: boolean } | null;
+  dead: boolean;
 }
 export const fmtTime = (t: number) => { const m = Math.floor(t / 60), s = t - m * 60; return `${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}`; };
 const PX_PER_DEG = 4;
@@ -14,7 +17,8 @@ const _v = new THREE.Vector3();
 
 const HUD_HTML = `
 <div id="fps"></div>
-<div id="topbar"><div class="team blue" id="team-a"></div><div class="clock"><span id="mode-label">TRAINING</span><b id="clock">00:00</b></div><div class="team orange" id="team-b"></div></div>
+<div id="topbar"><div class="team blue" id="team-a"></div><b class="tscore blue" id="score-a"></b><div class="clock"><span id="mode-label">TRAINING</span><b id="clock">00:00</b></div><b class="tscore orange" id="score-b"></b><div class="team orange" id="team-b"></div></div>
+<div id="subline"></div><div id="radio"></div><div id="progress"><span id="progress-label"></span><div><i id="progress-bar"></i></div></div><div id="markers"></div>
 <div id="compass"><div id="compass-strip"></div><i></i></div>
 <div id="course"><span class="lbl">KILLHOUSE</span><b id="course-time">00:00.00</b><span class="sep"></span><span class="lbl">TARGETS</span><b id="course-targets">0/12</b><span class="sep"></span><span class="lbl">BEST</span><b id="course-best">--</b></div>
 <div id="feed"></div>
@@ -38,7 +42,7 @@ const HUD_HTML = `
     <div class="mode"><span id="tags"></span><span id="fire-mode">AUTO</span><span id="reload-tip"></span></div>
   </div>
 </div>
-<div id="scoreboard"><h3>TRAINING SESSION</h3><div class="sb-grid" id="sb-grid"></div><p>Full team scoreboard arrives with bots and multiplayer.</p></div>
+<div id="scoreboard"><h3 id="sb-title">TRAINING SESSION</h3><div class="sb-grid" id="sb-grid"></div><div id="sb-table"></div></div>
 <div id="controls-card"></div>`;
 
 export class Hud {
@@ -47,10 +51,11 @@ export class Hud {
   private fpsT = 0; private frames = 0;
   private dmg: { el: HTMLElement; from: THREE.Vector3; t: number }[] = [];
   iconFor: (id: string) => string = () => '';
+  cam: THREE.PerspectiveCamera | null = null;
 
   constructor() {
     $('hud').innerHTML = HUD_HTML;
-    for (const id of ['ammo-mag', 'ammo-res', 'wname', 'hp', 'hp-bar', 'crosshair', 'hitmarker', 'compass-strip', 'course-time', 'course-targets', 'course-best', 'banner', 'banner-title', 'banner-sub', 'hint', 'prompt', 'stance', 'lean-l', 'lean-r', 'reload-tip', 'fps', 'controls-card', 'feed', 'dmg', 'hurt', 'objective', 'obj-label', 'obj-dist', 'armour', 'slots', 'wicon', 'tags', 'fire-mode', 'clock', 'scoreboard', 'sb-grid', 'course']) this.el[id] = $(id);
+    for (const id of ['ammo-mag', 'ammo-res', 'wname', 'hp', 'hp-bar', 'crosshair', 'hitmarker', 'compass-strip', 'course-time', 'course-targets', 'course-best', 'banner', 'banner-title', 'banner-sub', 'hint', 'prompt', 'stance', 'lean-l', 'lean-r', 'reload-tip', 'fps', 'controls-card', 'feed', 'dmg', 'hurt', 'objective', 'obj-label', 'obj-dist', 'armour', 'slots', 'wicon', 'tags', 'fire-mode', 'clock', 'scoreboard', 'sb-grid', 'course', 'mode-label', 'team-a', 'team-b', 'score-a', 'score-b', 'subline', 'radio', 'progress', 'progress-label', 'progress-bar', 'markers', 'sb-title', 'sb-table', 'vitals', 'weapons']) this.el[id] = $(id);
     const names: Record<number, string> = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
     let html = '';
     for (let d = -360; d < 720; d += 15) {
@@ -79,8 +84,8 @@ export class Hud {
   courseComplete(time: number, best: number, isBest: boolean, acc: number) { this.banner(isBest ? 'NEW <b>BEST</b>' : 'COURSE <b>CLEAR</b>', `${fmtTime(time)}  ·  BEST ${fmtTime(best)}  ·  ACCURACY ${Math.round(acc * 100)}%`); }
   courseReset() { this.el.banner.classList.remove('show'); }
   /** Kill feed line, e.g. YOU [gun] TARGET. */
-  feed(who: string, weaponId: string, victim: string, head: boolean, friendly = true) {
-    const row = document.createElement('div'); row.className = 'row' + (friendly ? ' mine' : '');
+  feed(who: string, weaponId: string, victim: string, head: boolean, friendly = true, victimFriendly = false) {
+    const row = document.createElement('div'); row.className = 'row' + (friendly ? ' mine' : ' foe') + (victimFriendly ? ' vf' : '');
     row.innerHTML = `<b>${who}</b><img src="${this.iconFor(weaponId)}" alt="">${head ? '<svg viewBox="0 0 24 24" class="hs"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 1v6M12 17v6M1 12h6M17 12h6" stroke="currentColor" stroke-width="2.5"/></svg>' : ''}<span>${victim}</span>`;
     const f = this.el.feed; f.appendChild(row); while (f.children.length > 6) f.firstChild!.remove();
     setTimeout(() => row.classList.add('out'), 5000); setTimeout(() => row.remove(), 5600);
@@ -91,7 +96,18 @@ export class Hud {
     if (!from) return;
     const el = document.createElement('i'); this.el.dmg.appendChild(el); this.dmg.push({ el, from: from.clone(), t: 1.6 });
   }
-  clearFeed() { this.el.feed.innerHTML = ''; for (const d of this.dmg) d.el.remove(); this.dmg = []; }
+  /** Team radio subtitle. */
+  radio(name: string, text: string) {
+    const row = document.createElement('div'); row.innerHTML = `<b>${name}</b>${text}`; const r = this.el.radio; r.appendChild(row); while (r.children.length > 4) r.firstChild!.remove();
+    setTimeout(() => row.classList.add('out'), 4200); setTimeout(() => row.remove(), 4800);
+  }
+  static tableHtml(rows: { name: string; team: number; k: number; d: number; score: number; me: boolean; alive?: boolean }[], ffa: boolean) {
+    const row = (r: (typeof rows)[0]) => `<tr class="${r.me ? 'me' : ''}${r.alive === false ? ' dead' : ''}"><td>${r.name}</td><td>${r.k}</td><td>${r.d}</td><td>${r.score}</td></tr>`;
+    const head = '<tr><th>OPERATOR</th><th>K</th><th>D</th><th>SCORE</th></tr>';
+    if (ffa) return `<table class="sbt">${head}${rows.map(row).join('')}</table>`;
+    return [0, 1].map((t) => `<table class="sbt t${t}"><caption>${t ? 'ORANGE' : 'BLUE'}</caption>${head}${rows.filter((r) => r.team === t).map(row).join('')}</table>`).join('');
+  }
+  clearFeed() { this.el.feed.innerHTML = ''; this.el.radio.innerHTML = ''; this.el.banner.classList.remove('show'); for (const d of this.dmg) d.el.remove(); this.dmg = []; }
 
   /** Screen marker for a world position; clamps to the screen edge when off-screen. */
   objective(cam: THREE.PerspectiveCamera, world: THREE.Vector3 | null, label = '', playerPos?: THREE.Vector3) {
@@ -135,7 +151,25 @@ export class Hud {
     const bearing = ((-s.yaw * 180 / Math.PI) % 360 + 360) % 360;
     e['compass-strip'].style.transform = `translateX(${-bearing * PX_PER_DEG}px)`;
     this.set('ct', e['course-time'], fmtTime(s.courseTime)); this.set('cg', e['course-targets'], `${s.targetsDown}/${s.targetsTotal}`); this.set('cb', e['course-best'], s.best ? fmtTime(s.best) : '--');
-    this.set('clk', e.clock, fmtTime(s.courseTime).slice(0, 5)); this.cls('crun', e.course, 'run', s.courseRunning);
+    const m = s.match;
+    this.cls('crun', e.course, 'run', s.courseRunning); this.cls('chide', e.course, 'hide', !!m);
+    this.set('clk', e.clock, m ? m.clock : fmtTime(s.courseTime).slice(0, 5)); this.set('ml', e['mode-label'], m ? m.label : 'TRAINING');
+    this.set('sa', e['score-a'], m ? m.left : ''); this.set('sbb', e['score-b'], m ? m.right : '');
+    const pips = (key: string, el: HTMLElement, p: boolean[] | null | undefined) => { const v = p ? p.map((x) => (x ? 1 : 0)).join('') : ''; if (this.last[key] !== v) { this.last[key] = v; el.innerHTML = p ? p.map((x) => `<i class="${x ? '' : 'dead'}"></i>`).join('') : ''; } };
+    pips('pa', e['team-a'], m?.pipsA); pips('pb', e['team-b'], m?.pipsB);
+    const sub = m?.sub ?? ''; if (this.last.sub !== sub) { this.last.sub = sub; e.subline.textContent = sub; e.subline.classList.toggle('show', !!sub); }
+    const pr = m?.progress ?? null; this.cls('prs', e.progress, 'show', !!pr); if (pr) { this.set('prl', e['progress-label'], pr.label); e['progress-bar'].style.width = (pr.value * 100).toFixed(1) + '%'; }
+    this.cls('deadv', e.vitals, 'hide', s.dead); this.cls('deadw', e.weapons, 'hide', s.dead); this.cls('deadc', e.crosshair, 'hide', s.dead);
+    // world markers (bomb sites, planted bomb)
+    const mk = m?.markers ?? [], box = e.markers;
+    while (box.children.length < mk.length) box.insertAdjacentHTML('beforeend', '<div class="wm"><i></i><span></span><em></em></div>');
+    for (let i = 0; i < box.children.length; i++) {
+      const el = box.children[i] as HTMLElement; if (i >= mk.length) { el.style.display = 'none'; continue; }
+      el.style.display = ''; _v.copy(mk[i].pos).project(this.cam!); let x = _v.x, y = _v.y; if (_v.z > 1) { x = -x; y = -1; }
+      const k = Math.max(Math.abs(x) / 0.92, Math.abs(y) / 0.84, 1); x /= k; y /= k;
+      el.style.transform = `translate(${((x + 1) / 2 * innerWidth).toFixed(1)}px, ${((1 - y) / 2 * innerHeight).toFixed(1)}px)`;
+      (el.children[1] as HTMLElement).textContent = mk[i].label; (el.children[2] as HTMLElement).textContent = camPos ? Math.round(camPos.distanceTo(mk[i].pos)) + ' M' : '';
+    }
     this.set('st', e.stance, s.sprint ? 'SPRINTING' : s.crouch > 0.5 ? 'CROUCHED' : 'STANDING');
     this.cls('ll', e['lean-l'], 'on', s.lean < -0.3); this.cls('lr', e['lean-r'], 'on', s.lean > 0.3);
     const hint = s.reloading ? 'RELOADING' : w.ammo === 0 && w.reserve === 0 ? 'OUT OF AMMO' : '';
@@ -154,9 +188,12 @@ export class Hud {
     // scoreboard (held)
     this.cls('sb', e.scoreboard, 'show', s.scoreboard);
     if (s.scoreboard) {
-      const acc = s.shots ? Math.round(s.hits / s.shots * 100) : 0, hs = s.hits ? Math.round(s.headshots / s.hits * 100) : 0;
-      const html = [['SHOTS FIRED', s.shots], ['HITS', s.hits], ['ACCURACY', acc + '%'], ['HEADSHOTS', hs + '%'], ['TARGETS', `${s.targetsDown}/${s.targetsTotal}`], ['BEST RUN', s.best ? fmtTime(s.best) : '--']].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
-      if (this.last.sbh !== html) { this.last.sbh = html; e['sb-grid'].innerHTML = html; }
+      if (m) { const html = Hud.tableHtml(m.rows, m.ffa); if (this.last.sbh !== html) { this.last.sbh = html; e['sb-table'].innerHTML = html; e['sb-grid'].innerHTML = ''; } this.set('sbt', e['sb-title'], m.label); }
+      else {
+        const acc = s.shots ? Math.round(s.hits / s.shots * 100) : 0, hs = s.hits ? Math.round(s.headshots / s.hits * 100) : 0;
+        const html = [['SHOTS FIRED', s.shots], ['HITS', s.hits], ['ACCURACY', acc + '%'], ['HEADSHOTS', hs + '%'], ['TARGETS', `${s.targetsDown}/${s.targetsTotal}`], ['BEST RUN', s.best ? fmtTime(s.best) : '--']].map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('');
+        if (this.last.sbh !== html) { this.last.sbh = html; e['sb-grid'].innerHTML = html; e['sb-table'].innerHTML = ''; } this.set('sbt', e['sb-title'], 'TRAINING SESSION');
+      }
     }
     this.frames++; this.fpsT += dt;
     if (this.fpsT >= 0.5) { e.fps.textContent = settings.showFps ? `${Math.round(this.frames / this.fpsT)} FPS` : ''; this.frames = 0; this.fpsT = 0; }
