@@ -1,0 +1,35 @@
+{
+  "name": "lewis-siege",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "LEWIS SIEGE - tactical browser shooter",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "concurrently -k \"vite --config client/vite.config.ts\" \"tsx watch server/index.ts\"",
+    "build": "vite build --config client/vite.config.ts && esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server/index.js",
+    "start": "node dist/server/index.js",
+    "typecheck": "tsc --noEmit -p client && tsc --noEmit -p server"
+  },
+  "dependencies": {
+    "@fontsource/inter": "^5.3.0",
+    "@fontsource/rajdhani": "^5.3.0",
+    "@types/node": "^26.6.11",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "n8ao": "^2.1.0",
+    "postprocessing": "^6.39.6",
+    "three": "^0.187.0",
+    "three-mesh-bvh": "^0.10.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.15"
+  }
+}

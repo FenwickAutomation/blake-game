@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LEWIS SIEGE</title>
+  <meta name="description" content="LEWIS SIEGE - a tactical first-person shooter that runs in your browser." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+</head>
+<body>
+  <div id="app">
+    <!-- Loading -->
+    <section id="loading" class="screen show">
+      <div class="load-inner">
+        <div class="logo big"><svg class="emblem" viewBox="0 0 64 64"><use href="#emblem" /></svg><div class="word"><span>LEWIS</span><b>SIEGE</b></div></div>
+        <div class="load-map" id="load-map">TRAINING COMPOUND</div>
+        <div class="bar"><i id="load-bar"></i></div>
+        <div class="load-row"><span id="load-status">Loading</span><span id="load-pct">0%</span></div>
+        <p class="tip" id="load-tip"></p>
+      </div>
+    </section>
+
+    <!-- Title / main menu -->
+    <section id="title" class="screen">
+      <div id="shotfade"></div>
+      <div class="shade"></div>
+      <header class="logo"><svg class="emblem" viewBox="0 0 64 64"><use href="#emblem" /></svg><div><div class="word"><span>LEWIS</span><b>SIEGE</b></div><em>TACTICAL OPERATIONS</em></div></header>
+      <nav id="menu"></nav>
+      <aside id="panel" class="panel"></aside>
+      <footer class="status"><span id="net"><i class="dot"></i><span id="net-text">Connecting…</span></span><span id="ver"></span></footer>
+    </section>
+
+    <!-- In-game HUD -->
+    <section id="hud" class="screen">
+      <div id="fps"></div>
+      <div id="compass"><div id="compass-strip"></div><i></i></div>
+      <div id="course"><span class="lbl">KILLHOUSE</span><b id="course-time">00:00.00</b><span class="sep"></span><span class="lbl">TARGETS</span><b id="course-targets">0/12</b><span class="sep"></span><span class="lbl">BEST</span><b id="course-best">--</b></div>
+      <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="c"></i></div>
+      <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+      <div id="banner"><h2 id="banner-title"></h2><p id="banner-sub"></p></div>
+      <div id="hint"></div>
+      <div id="vitals">
+        <div class="stance"><span id="lean-l">◀</span><span id="stance">STANDING</span><span id="lean-r">▶</span></div>
+        <div class="hp"><svg viewBox="0 0 24 24"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z" fill="currentColor"/></svg><b id="hp">100</b><div class="hpbar"><i id="hp-bar"></i></div></div>
+      </div>
+      <div id="ammo">
+        <div class="wname" id="wname">MK-18 CARBINE</div>
+        <div class="count"><b id="ammo-mag">30</b><span>/</span><span id="ammo-res">150</span></div>
+        <div class="mode"><span>AUTO</span><span id="reload-tip">[R] RELOAD</span></div>
+      </div>
+      <div id="controls-card"></div>
+    </section>
+
+    <!-- Pause -->
+    <section id="pause" class="screen">
+      <div class="shade solid"></div>
+      <div class="pause-box">
+        <h2>PAUSED</h2>
+        <nav id="pause-menu"></nav>
+        <aside id="pause-panel" class="panel"></aside>
+      </div>
+    </section>
+    <div id="fade"></div>
+  </div>
+  <svg width="0" height="0" style="position:absolute">
+    <symbol id="emblem" viewBox="0 0 64 64">
+      <path d="M32 3 57 17v30L32 61 7 47V17z" fill="none" stroke="currentColor" stroke-width="3"/>
+      <path d="M32 14v12M32 38v12M14 32h12M38 32h12" stroke="#ffb238" stroke-width="3" stroke-linecap="square"/>
+      <circle cx="32" cy="32" r="3" fill="#ffb238"/>
+    </symbol>
+  </svg>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

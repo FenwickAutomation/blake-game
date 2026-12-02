@@ -1,0 +1,157 @@
+// Visual effects: tracers, bullet holes, dust/sparks, shell casings, muzzle light.
+import * as THREE from 'three';
+import type { Surface, AudioEngine } from '../core/audio';
+import type { Level } from '../world/level';
+
+const MAX_P = 1400;
+class Particles {
+  points: THREE.Points; private n = 0;
+  private pos = new Float32Array(MAX_P * 3); private col = new Float32Array(MAX_P * 4); private size = new Float32Array(MAX_P);
+  private vel = new Float32Array(MAX_P * 3); private life = new Float32Array(MAX_P); private max = new Float32Array(MAX_P);
+  private grav = new Float32Array(MAX_P); private drag = new Float32Array(MAX_P); private grow = new Float32Array(MAX_P); private a0 = new Float32Array(MAX_P);
+  private geo = new THREE.BufferGeometry();
+  constructor(additive: boolean) {
+    this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('aColor', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
+    this.geo.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
+    const mat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      uniforms: { uScale: { value: 600 } },
+      vertexShader: 'attribute vec4 aColor; attribute float aSize; uniform float uScale; varying vec4 vC; void main(){ vC=aColor; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=aSize*uScale/max(0.05,-mv.z); gl_Position=projectionMatrix*mv; }',
+      fragmentShader: `varying vec4 vC; void main(){ float d=length(gl_PointCoord-0.5)*2.0; float a=${additive ? 'smoothstep(1.0,0.2,d)' : 'smoothstep(1.0,0.0,d)'}; if(a<0.01) discard; gl_FragColor=vec4(vC.rgb, vC.a*a); }`,
+    });
+    this.points = new THREE.Points(this.geo, mat); this.points.frustumCulled = false; this.geo.setDrawRange(0, 0);
+  }
+  setScale(s: number) { (this.points.material as THREE.ShaderMaterial).uniforms.uScale.value = s; }
+  emit(p: THREE.Vector3, v: THREE.Vector3, life: number, size: number, r: number, g: number, b: number, a: number, grav = 0, drag = 0, grow = 0) {
+    if (this.n >= MAX_P) return;
+    const i = this.n++;
+    this.pos.set([p.x, p.y, p.z], i * 3); this.vel.set([v.x, v.y, v.z], i * 3); this.col.set([r, g, b, a], i * 4);
+    this.size[i] = size; this.life[i] = this.max[i] = life; this.grav[i] = grav; this.drag[i] = drag; this.grow[i] = grow; this.a0[i] = a;
+  }
+  update(dt: number) {
+    for (let i = 0; i < this.n; i++) {
+      this.life[i] -= dt;
+      if (this.life[i] <= 0) { // swap-remove
+        const l = --this.n;
+        if (i !== l) {
+          this.pos.copyWithin(i * 3, l * 3, l * 3 + 3); this.vel.copyWithin(i * 3, l * 3, l * 3 + 3); this.col.copyWithin(i * 4, l * 4, l * 4 + 4);
+          for (const a of [this.size, this.life, this.max, this.grav, this.drag, this.grow, this.a0]) a[i] = a[l];
+        }
+        i--; continue;
+      }
+      const d = Math.exp(-this.drag[i] * dt);
+      this.vel[i * 3] *= d; this.vel[i * 3 + 1] = this.vel[i * 3 + 1] * d - this.grav[i] * dt; this.vel[i * 3 + 2] *= d;
+      this.pos[i * 3] += this.vel[i * 3] * dt; this.pos[i * 3 + 1] += this.vel[i * 3 + 1] * dt; this.pos[i * 3 + 2] += this.vel[i * 3 + 2] * dt;
+      this.size[i] += this.grow[i] * dt;
+      const t = this.life[i] / this.max[i];
+      this.col[i * 4 + 3] = this.a0[i] * Math.min(1, t * 2.2);
+    }
+    this.geo.setDrawRange(0, this.n);
+    this.geo.attributes.position.needsUpdate = true; this.geo.attributes.aColor.needsUpdate = true; this.geo.attributes.aSize.needsUpdate = true;
+  }
+}
+
+function holeTexture() {
+  const s = 64, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d')!;
+  g.translate(s / 2, s / 2);
+  for (let i = 0; i < 26; i++) { const a = Math.random() * 6.28, r = 8 + Math.random() * 15; g.fillStyle = `rgba(${200 + Math.random() * 40},${195 + Math.random() * 40},${185 + Math.random() * 40},${0.25 + Math.random() * 0.3})`; g.beginPath(); g.arc(Math.cos(a) * r, Math.sin(a) * r, 2 + Math.random() * 4, 0, 6.28); g.fill(); }
+  const grad = g.createRadialGradient(0, 0, 2, 0, 0, 15); grad.addColorStop(0, 'rgba(0,0,0,1)'); grad.addColorStop(0.5, 'rgba(12,10,8,0.95)'); grad.addColorStop(1, 'rgba(30,25,20,0)');
+  g.fillStyle = grad; g.beginPath(); for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28, r = 10 + Math.random() * 6; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+const MAX_DECALS = 220, MAX_CASINGS = 40, MAX_TRACERS = 24;
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _s = new THREE.Vector3(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _z = new THREE.Vector3(0, 0, 1), _down = new THREE.Vector3(0, -1, 0);
+interface Casing { p: THREE.Vector3; v: THREE.Vector3; rot: THREE.Euler; spin: THREE.Vector3; life: number; floor: number; surf: Surface; bounced: number }
+interface Tracer { mesh: THREE.Mesh; from: THREE.Vector3; dir: THREE.Vector3; dist: number; t: number }
+
+export class Fx {
+  private dust = new Particles(false); private sparks = new Particles(true);
+  private decals: THREE.InstancedMesh; private decalI = 0; private decalN = 0;
+  private casingMesh: THREE.InstancedMesh; private casings: Casing[] = [];
+  private tracers: Tracer[] = [];
+  private muzzleLight = new THREE.PointLight(0xffb060, 0, 14, 1.6); private muzzleT = 0;
+
+  constructor(private scene: THREE.Scene, private audio: AudioEngine) {
+    scene.add(this.dust.points, this.sparks.points, this.muzzleLight);
+    this.decals = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: holeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: 0.9 }), MAX_DECALS);
+    this.decals.count = 0; this.decals.frustumCulled = false; this.decals.receiveShadow = true; scene.add(this.decals);
+    const brass = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 1, roughness: 0.35 });
+    this.casingMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0048, 0.0052, 0.044, 8), brass, MAX_CASINGS);
+    this.casingMesh.count = 0; this.casingMesh.frustumCulled = false; this.casingMesh.castShadow = true; scene.add(this.casingMesh);
+    const tg = new THREE.BoxGeometry(0.014, 0.014, 1).translate(0, 0, 0.5);
+    const tm = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5, 1.6), transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+    for (let i = 0; i < MAX_TRACERS; i++) { const mesh = new THREE.Mesh(tg, tm); mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh); this.tracers.push({ mesh, from: new THREE.Vector3(), dir: new THREE.Vector3(), dist: 0, t: -1 }); }
+  }
+  resize(h: number, fov: number) { const s = h / (2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2)); this.dust.setScale(s); this.sparks.setScale(s); }
+
+  muzzle(pos: THREE.Vector3) { this.muzzleLight.position.copy(pos); this.muzzleLight.intensity = 28; this.muzzleT = 0.05; }
+  tracer(from: THREE.Vector3, to: THREE.Vector3) {
+    const t = this.tracers.find((x) => x.t < 0); if (!t) return;
+    t.from.copy(from); t.dir.copy(to).sub(from); t.dist = t.dir.length(); if (t.dist < 3) return; t.dir.divideScalar(t.dist); t.t = 0;
+    t.mesh.quaternion.setFromUnitVectors(_z, t.dir);
+  }
+  impact(point: THREE.Vector3, normal: THREE.Vector3, surf: Surface, decal = true) {
+    if (decal) {
+      _q.setFromUnitVectors(_z, normal); _q2.setFromAxisAngle(_z, Math.random() * 6.28); _q.multiply(_q2);
+      const sz = 0.075 + Math.random() * 0.035; _s.set(sz, sz, sz);
+      _m.compose(_v.copy(point).addScaledVector(normal, 0.004), _q, _s);
+      this.decals.setMatrixAt(this.decalI, _m);
+      const tint = surf === 'metal' ? 0.5 : surf === 'wood' ? 0.85 : 1; this.decals.setColorAt(this.decalI, new THREE.Color(tint, tint, tint));
+      this.decalI = (this.decalI + 1) % MAX_DECALS; this.decalN = Math.min(MAX_DECALS, this.decalN + 1);
+      this.decals.count = this.decalN; this.decals.instanceMatrix.needsUpdate = true; if (this.decals.instanceColor) this.decals.instanceColor.needsUpdate = true;
+    }
+    const rnd = (k: number) => (Math.random() - 0.5) * k;
+    const [r, g, b] = surf === 'wood' ? [0.62, 0.5, 0.36] : surf === 'asphalt' ? [0.3, 0.3, 0.31] : surf === 'rubber' ? [0.12, 0.12, 0.12] : surf === 'metal' ? [0.5, 0.5, 0.5] : [0.66, 0.64, 0.6];
+    // puff
+    for (let i = 0; i < (surf === 'metal' ? 2 : 5); i++) { _v.copy(normal).multiplyScalar(0.6 + Math.random() * 1.4); _v.x += rnd(0.9); _v.y += rnd(0.9) + 0.2; _v.z += rnd(0.9); this.dust.emit(point, _v, 0.5 + Math.random() * 0.6, 0.07 + Math.random() * 0.06, r, g, b, 0.33, -0.2, 3.5, 0.35); }
+    // chips / splinters
+    if (surf !== 'metal') for (let i = 0; i < 7; i++) { _v.copy(normal).multiplyScalar(1.5 + Math.random() * 2.5); _v.x += rnd(2.4); _v.y += rnd(2.4) + 0.6; _v.z += rnd(2.4); this.dust.emit(point, _v, 0.5 + Math.random() * 0.4, 0.012 + Math.random() * 0.014, r * 0.8, g * 0.8, b * 0.8, 1, 9.8, 0.6); }
+    // sparks
+    const ns = surf === 'metal' ? 12 : surf === 'concrete' || surf === 'asphalt' ? 3 : 0;
+    for (let i = 0; i < ns; i++) { _v.copy(normal).multiplyScalar(2 + Math.random() * 5); _v.x += rnd(5); _v.y += rnd(5); _v.z += rnd(5); this.sparks.emit(point, _v, 0.12 + Math.random() * 0.25, 0.012 + Math.random() * 0.012, 6, 3.4, 1, 1, 9.8, 1.5); }
+    this.audio.impact(surf, point);
+  }
+  /** Bright ring of sparks for steel targets. */
+  steelHit(point: THREE.Vector3, normal: THREE.Vector3) {
+    const rnd = (k: number) => (Math.random() - 0.5) * k;
+    for (let i = 0; i < 16; i++) { _v.copy(normal).multiplyScalar(1.5 + Math.random() * 4); _v.x += rnd(6); _v.y += rnd(6); _v.z += rnd(6); this.sparks.emit(point, _v, 0.1 + Math.random() * 0.22, 0.012 + Math.random() * 0.014, 7, 4, 1.2, 1, 9.8, 1.5); }
+    _v.copy(normal).multiplyScalar(0.5); this.dust.emit(point, _v, 0.4, 0.08, 0.7, 0.7, 0.7, 0.25, 0, 3, 0.4);
+  }
+  casing(pos: THREE.Vector3, vel: THREE.Vector3, level: Level) {
+    if (this.casings.length >= MAX_CASINGS) this.casings.shift();
+    const h = level.raycast(pos, _down, 6);
+    this.casings.push({ p: pos.clone(), v: vel.clone(), rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6), spin: new THREE.Vector3((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30), life: 6, floor: h ? h.point.y : -100, surf: h ? h.surf : 'concrete', bounced: 0 });
+  }
+  update(dt: number) {
+    this.dust.update(dt); this.sparks.update(dt);
+    if (this.muzzleT > 0) { this.muzzleT -= dt; if (this.muzzleT <= 0) this.muzzleLight.intensity = 0; }
+    for (const t of this.tracers) {
+      if (t.t < 0) continue;
+      const SPEED = 260, LEN = 5;
+      t.t += dt; const head = t.t * SPEED + 1.2, tail = Math.max(0, head - LEN);
+      if (tail >= t.dist) { t.t = -1; t.mesh.visible = false; continue; }
+      t.mesh.visible = true; t.mesh.position.copy(t.from).addScaledVector(t.dir, tail); t.mesh.scale.set(1, 1, Math.min(head, t.dist) - tail);
+    }
+    let i = 0;
+    for (const c of this.casings) {
+      c.life -= dt;
+      if (c.bounced < 3) {
+        c.v.y -= 9.8 * dt; c.p.addScaledVector(c.v, dt);
+        c.rot.x += c.spin.x * dt; c.rot.y += c.spin.y * dt; c.rot.z += c.spin.z * dt;
+        if (c.p.y < c.floor + 0.006) {
+          c.p.y = c.floor + 0.006; c.bounced++;
+          if (c.bounced === 1) this.audio.casing(c.p, c.surf);
+          c.v.y *= -0.38; c.v.x *= 0.55; c.v.z *= 0.55; c.spin.multiplyScalar(0.5);
+          if (c.bounced >= 3) { c.rot.x = Math.PI / 2; c.rot.z = Math.random() * 6; c.rot.y = 0; }
+        }
+      }
+      const sc = c.life < 0.5 ? Math.max(0.001, c.life * 2) : 1;
+      _m.compose(c.p, _q.setFromEuler(c.rot), _s.set(sc, sc, sc)); this.casingMesh.setMatrixAt(i++, _m);
+    }
+    this.casings = this.casings.filter((c) => c.life > 0);
+    this.casingMesh.count = i; this.casingMesh.instanceMatrix.needsUpdate = true;
+  }
+  clear() { this.decalN = this.decalI = 0; this.decals.count = 0; this.casings = []; }
+}
