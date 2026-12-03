@@ -33,7 +33,7 @@ export function actionFor(s: MatchState, me: ActorState, sites: Site[]): 'plant'
   return null;
 }
 export function bannerText(e: Extract<Ev, { t: 'banner' }>, s: MatchState, me: ActorState): { title: string; sub: string; ms: number; good: boolean } | null {
-  if (e.k === 'round') { const atk = e.b === me.team; return { title: `ROUND <b>${e.a}</b>`, sub: (e.c === 'swap' ? 'SIDES SWAPPED  ·  ' : '') + (atk ? 'ATTACK  ·  PLANT THE BOMB AT A OR B' : 'DEFEND  ·  STOP THE BOMB BEING PLANTED'), ms: 4200, good: true }; }
+  if (e.k === 'round') { const atk = e.b === me.team; return { title: `ROUND <b>${e.a}</b>`, sub: (s.teamScore[0] === s.wins - 1 || s.teamScore[1] === s.wins - 1 ? 'MATCH POINT  ·  ' : '') + (e.c === 'swap' ? 'SIDES SWAPPED  ·  ' : '') + (atk ? 'ATTACK  ·  PLANT THE BOMB AT A OR B' : 'DEFEND  ·  STOP THE BOMB BEING PLANTED'), ms: 4200, good: true }; }
   if (e.k === 'roundEnd') { const won = e.a === me.team; return { title: won ? 'ROUND <b>WON</b>' : 'ROUND <b>LOST</b>', sub: e.c ?? '', ms: 4500, good: won }; }
   if (e.k === 'planted') return { title: 'BOMB <b>PLANTED</b>', sub: '40 SECONDS', ms: 2500, good: s.attackTeam === me.team };
   return null;

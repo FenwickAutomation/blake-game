@@ -24,15 +24,18 @@ const OBJECTIVE = new THREE.Vector3(-2, 1.3, 6.3), _bake = new THREE.Vector2(), 
 const V = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 const NADE_NAMES: Record<NadeKind, string> = { frag: 'FRAG', flash: 'FLASHBANG', smoke: 'SMOKE', breach: 'BREACH CHARGE' };
 const NADE_ORDER: NadeKind[] = ['frag', 'flash', 'smoke', 'breach'];
-export interface MatchSummary { kills: number; deaths: number; headshots: number; shots: number; hits: number; win: boolean; mode: string; weapon: string; score: number; plants: number }
+import type { MatchSummary } from '../core/profile';
 
 export class Game {
   player = new Player(); weapons: Weapon[] = []; cur = 0; private pending = -1; fx: Fx; targets: Target[] = []; actors: Actors;
   private course = { running: false, time: 0, done: false, doneTimer: 0 };
-  shots = 0; hits = 0; headshots = 0; kills = 0;
+  shots = 0; hits = 0; headshots = 0; kills = 0; private weaponKills: Record<string, number> = {}; private matchShots = 0; private matchHits = 0; private matchHead = 0; private startT = 0;
   private visible = false; private deadTimer = 0;
   session: Session | null = null; cfg: MatchConfig = { mode: 'training', difficulty: 'regular', teamSize: 3, map: 'compound' };
   onMatchEnd: (r: ResultView, sum: MatchSummary) => void = () => {};
+  /** Called when the player sends a chat message (online only). */
+  onChat: (text: string) => void = () => {};
+  private multi = 0; private lastKillT = -99; private clutch = false; private beatT = 0; private lastTick = -1; private chatOpen = false;
   private endShown = false; private killerId = -1; private deathEye = new THREE.Vector3(); private deathT = 0; private wasDead = false;
   private queue: Ev[] = []; private gadget: NadeKind = 'frag'; private throwT = 0;
   private nades = new Map<number, { mesh: THREE.Mesh; vel: THREE.Vector3 }>(); private bombMesh: THREE.Group | null = null;
@@ -55,7 +58,7 @@ export class Game {
   buildWeapons() {
     for (const w of this.weapons) w.dispose();
     this.weapons = [loadout.primary, loadout.secondary].map((id) => {
-      const w = new Weapon(WEAPONS[id], loadout.att[id], loadout.laserColor, this.gfx.camera, this.audio, this.gfx.flashShadow);
+      const w = new Weapon(WEAPONS[id], loadout.att[id], loadout.laserColor, this.gfx.camera, this.audio, this.gfx.flashShadow, loadout.skin, loadout.uniform);
       w.onShot = (s) => this.shoot(w, s);
       w.onCasing = (p, v, kind) => this.fx.casing(p, v, this.level, kind);
       w.onMelee = () => this.melee();
@@ -66,7 +69,7 @@ export class Game {
   }
   /** Begin a session: training (targets), a match against bots, or an online match (pass the network session). */
   start(cfg: MatchConfig, online?: Session) {
-    this.cfg = cfg; this.endSession(); this.endShown = false; this.killerId = -1; this.wasDead = false; this.kills = 0;
+    this.cfg = cfg; this.endSession(); this.endShown = false; this.killerId = -1; this.wasDead = false; this.kills = 0; this.weaponKills = {}; this.matchShots = this.matchHits = this.matchHead = 0; this.startT = this.time;
     for (const t of this.targets) t.root.visible = cfg.mode === 'training';
     this.level.reset(); this.level.emit = (e) => this.queue.push(e); this.queue = [];
     this.respawn();
@@ -78,7 +81,7 @@ export class Game {
   setVisible(v: boolean) { this.visible = v; for (const w of this.weapons) w.setVisible(false); if (v) this.weapon.draw(); else this.fx.laser(null); }
   respawn() {
     this.player.spawn(this.level.data.spawn.pos, this.level.data.spawn.yaw);
-    const want = `${loadout.primary}|${loadout.secondary}|${JSON.stringify(loadout.att[loadout.primary])}|${JSON.stringify(loadout.att[loadout.secondary])}|${loadout.laserColor}`;
+    const want = `${loadout.primary}|${loadout.secondary}|${JSON.stringify(loadout.att[loadout.primary])}|${JSON.stringify(loadout.att[loadout.secondary])}|${loadout.laserColor}|${loadout.skin}|${loadout.uniform}`;
     if (want !== this.built) { this.built = want; this.buildWeapons(); } else this.readyWeapons();
     this.resetCourse(); this.fx.clear(); this.hud.clearFeed(); this.shots = this.hits = this.headshots = 0; this.deadTimer = 0;
   }
@@ -114,7 +117,7 @@ export class Game {
     }
   }
   private shoot(w: Weapon, s: ShotInfo) {
-    this.shots++;
+    this.shots++; this.matchShots++;
     this.fx.muzzle(s.muzzle, s.suppressed ? 0.25 : 1);
     if (this.session) { this.session.shoot(s.origin, s.dirs, w.def, s.muzzle, s.suppressed); return; }
     let counted = false;
@@ -148,7 +151,7 @@ export class Game {
       }
       case 'impact': fx.impact(V(e.p), V(e.n), SURFACES[e.s] ?? 'concrete', e.d, e.q); break;
       case 'blood': fx.blood(V(e.p), V(e.d)); break;
-      case 'hit': if (e.by === myId) { this.hits++; if (e.head) this.headshots++; hud.hitmarker(e.head, e.kill); audio.hitmarker(e.head); if (e.kill) { audio.kill(); this.kills++; } } break;
+      case 'hit': if (e.by === myId) { this.hits++; this.matchHits++; if (e.head) { this.headshots++; this.matchHead++; } hud.hitmarker(e.head, e.kill); audio.hitmarker(e.head); if (e.kill) { audio.kill(); this.kills++; hud.popup(`${e.head ? 'HEADSHOT' : 'ENEMY DOWN'} <b>+${e.head ? 140 : 100}</b>`); this.multi = this.time - this.lastKillT < 4.5 ? this.multi + 1 : 1; this.lastKillT = this.time; if (this.multi >= 2) hud.popup(['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'RAMPAGE'][Math.min(5, this.multi)], true); const w = this.weapon.def.id; this.weaponKills[w] = (this.weaponKills[w] ?? 0) + 1; } } break;
       case 'dmg': if (e.id === myId) { if (s!.online) { hud.damage(e.from ? V(e.from) : null); this.gfx.hurt(e.amt); audio.hurt(e.amt); this.player.shake = Math.min(4, this.player.shake + 1.5 + e.amt / 20); } } else this.actors.flinch(e.id); break;
       case 'kill': {
         if (!st) break; const a = st.actors.find((x) => x.id === e.a), v = st.actors.find((x) => x.id === e.v), me = this.me(); if (!v || !me) break;
@@ -160,7 +163,7 @@ export class Game {
       }
       case 'spawn': if (e.id === myId) { if (s!.online) this.player.spawn(V(e.p), e.yaw); this.pendingSpawn = true; } break;
       case 'radio': { const me = this.me(); if (me && e.team === me.team) { hud.radio(e.name, e.text); audio.radio(); } break; }
-      case 'banner': { const me = this.me(); if (!st || !me) break; const b = bannerText(e, st, me); if (b) { hud.banner(b.title, b.sub, b.ms); audio.ui(e.k === 'roundEnd' ? (b.good ? 'complete' : 'back') : 'start'); } if (e.k === 'round') { fx.clear(); fx.clearSmoke(); this.pings = []; } break; }
+      case 'banner': { const me = this.me(); if (!st || !me) break; const b = bannerText(e, st, me); if (b) { hud.banner(b.title, b.sub, b.ms); audio.ui(e.k === 'roundEnd' ? (b.good ? 'complete' : 'back') : 'start'); } if (e.k === 'round') { fx.clear(); fx.clearSmoke(); this.pings = []; this.clutch = false; } break; }
       case 'step': { const p = this.actors.pos(e.id); if (p && cam.position.distanceTo(p) < 26) audio.footstep(this.level.light(p) < 2 && p.y > 1 ? 'wood' : 'concrete', e.loud * 1.5, p, !this.level.clear(cam.position, _v.copy(p).setY(p.y + 1.2))); break; }
       case 'explode': this.explode(V(e.p), e.kind); break;
       case 'beep': audio.beep(V(e.p)); break;
@@ -204,7 +207,7 @@ export class Game {
       for (const e of evs) this.apply(e);
       if (this.pendingSpawn) { this.pendingSpawn = false; this.readyPlayer(); }
       this.actors.sync(st.actors, s.myId, me ? me.team : 0, isFfa(st), dt, s.online ? 14 : 0);
-      if (st.ended && !this.endShown && me) { this.endShown = true; const r = resultFor(st, me); this.onMatchEnd(r, { kills: me.k, deaths: me.d, headshots: this.headshots, shots: this.shots, hits: this.hits, win: r.win, mode: st.mode, weapon: this.weapons[0].def.id, score: me.score, plants: 0 }); }
+      if (st.ended && !this.endShown && me) { this.endShown = true; const r = resultFor(st, me); this.onMatchEnd(r, { kills: me.k, deaths: me.d, headshots: this.matchHead, shots: this.matchShots, hits: this.matchHits, win: r.win, mode: st.mode, score: me.score, seconds: Math.round(time - this.startT), weaponKills: this.weaponKills, online: s.online }); }
       frozen = st.frozen || !!st.ended; dead = me ? !me.alive : true;
       // bomb model
       if (st.bomb.planted && st.phase !== 'over') { if (!this.bombMesh) this.bombMesh = makeBomb(this.gfx.scene); this.bombMesh.visible = true; this.bombMesh.position.set(st.bomb.p[0], st.bomb.p[1], st.bomb.p[2]); } else if (this.bombMesh) this.bombMesh.visible = false;
@@ -215,6 +218,15 @@ export class Game {
     if (dead && !this.wasDead && s) { for (const w of this.weapons) w.setVisible(false); this.deathEye.copy(cam.position); this.deathT = 0; }
     if (!dead && this.wasDead) this.hud.killedBy('', '', 0);
     this.wasDead = dead;
+    if (this.chatOpen) active = false;
+    else if (s?.online && this.input.locked && this.input.hit('chat')) this.openChat();
+    // feedback: heartbeat and drained colour when badly hurt, last-seconds ticking, last player standing
+    const hpNow = s && me ? me.hp : p.health; this.gfx.lowHealth = !dead && hpNow < 40 ? 1 - hpNow / 40 : 0;
+    if (!dead && hpNow < 35) { this.beatT -= dt; if (this.beatT <= 0) { this.beatT = 0.75 + hpNow / 90; this.audio.heartbeat(); } }
+    if (s && me) {
+      const st = s.state, c = Math.ceil(st.phase === 'planted' ? 99 : st.clock); if (st.phase !== 'over' && !st.ended && c <= 10 && c > 0 && c !== this.lastTick) { this.lastTick = c; this.audio.ui('hover'); }
+      if (st.mode === 'bomb' && !dead && !this.clutch && (st.phase === 'live' || st.phase === 'planted')) { let mates = 0, team = 0, foes = 0; for (const a of st.actors) { if (a.team === me.team) { team++; if (a.alive && a.id !== me.id) mates++; } else if (a.alive) foes++; } if (team > 1 && mates === 0 && foes > 0) { this.clutch = true; this.hud.popup(`LAST ONE STANDING · 1 V ${foes}`, true); this.audio.ui('start'); } }
+    }
     if (dead || frozen) active = false;
     const lookOnly = frozen && !dead && this.input.locked; // during the countdown you can still look around
     const act = s && me && active ? actionFor(s.state, me, this.level.data.sites) : null, doorNear = active ? this.level.doorNear(p.pos) : -1;
@@ -233,7 +245,7 @@ export class Game {
     if (!dead) p.applyCamera(cam, time); else this.deathCam(dt);
     // the room you are in lights your weapon, adapts your eyes and changes how things sound
     const lv = this.level, bake = lv.bakeAt(dead ? cam.position : p.pos, _bake), k = Math.min(1, dt * 5);
-    VIEW_LIGHT.value.x += (bake.x - VIEW_LIGHT.value.x) * k; VIEW_LIGHT.value.y += (bake.y - VIEW_LIGHT.value.y) * k;
+    VIEW_LIGHT.value.x += (Math.max(bake.x, 0.2) - VIEW_LIGHT.value.x) * k; // never let your own weapon go fully black VIEW_LIGHT.value.y += (bake.y - VIEW_LIGHT.value.y) * k;
     this.gfx.exposureTarget = THREE.MathUtils.lerp(lv.info.night ? 2.3 : 1.7, 1.0, Math.min(1, VIEW_LIGHT.value.x * 1.3 + VIEW_LIGHT.value.y * 0.08));
     this.audio.setIndoor(1 - lv.skyAt(dead ? cam.position : p.pos)); this.audio.quietBirds = !!lv.info.night || !!lv.info.rain; if (this.visible) this.audio.setRain(!!lv.info.rain);
     if (p.vaulting) lv.shootGlass(p.eye, _fwd.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw)), 1.3);
@@ -262,7 +274,8 @@ export class Game {
       else if (me.prot && !frozen) mh.sub = 'SPAWN PROTECTION';
     }
     const g = s?.gadgets() ?? {};
-    const prompt = act ? `HOLD <kbd>${keyName(settings.binds.interact)}</kbd> TO ${act === 'plant' ? 'PLANT BOMB' : 'DEFUSE'}` : doorNear >= 0 ? `<kbd>${keyName(settings.binds.interact)}</kbd> ${this.level.doors[doorNear].target ? 'CLOSE' : 'OPEN'} DOOR` : p.canVault && !p.vaulting && !dead ? `<kbd>${keyName(settings.binds.jump)}</kbd> VAULT` : '';
+    const lowAmmo = !dead && !w.reloading && w.reserve > 0 && w.ammo <= Math.max(1, Math.floor(w.def.mag * 0.2));
+    const prompt = act ? `HOLD <kbd>${keyName(settings.binds.interact)}</kbd> TO ${act === 'plant' ? 'PLANT BOMB' : 'DEFUSE'}` : doorNear >= 0 ? `<kbd>${keyName(settings.binds.interact)}</kbd> ${this.level.doors[doorNear].target ? 'CLOSE' : 'OPEN'} DOOR` : p.canVault && !p.vaulting && !dead ? `<kbd>${keyName(settings.binds.jump)}</kbd> VAULT` : lowAmmo ? `<kbd>${keyName(settings.binds.reload)}</kbd> RELOAD` : !dead && w.ammo === 0 && w.reserve === 0 ? 'NO AMMO · SWAP WEAPON' : '';
     this.hud.update(dt, {
       slots: this.weapons.map((x) => ({ id: x.def.id, name: x.def.name, ammo: x.ammo, reserve: x.reserve, mag: x.def.mag })), active: this.pending >= 0 ? this.pending : this.cur,
       fireMode: w.fireMode, tags, health: s && me ? me.hp : p.health, armour: s && me ? me.armour : p.armour, maxArmour: s && me ? OPERATORS[me.op]?.armour ?? 100 : 100, spread: w.currentSpread + p.moveAmount * 1.2, ads: p.adsAmount, reloading: w.reloading, yaw: p.yaw,
@@ -271,6 +284,12 @@ export class Game {
       gadget: s ? { name: NADE_NAMES[this.gadget], count: g[this.gadget] ?? 0, key: keyName(settings.binds.grenade) } : null,
       match: mh && s ? { ...mh, rows: sb ? s.state.actors.map((a) => ({ name: a.name, team: isFfa(s.state) ? (a.id === s.myId ? 0 : 1) : a.team, k: a.k, d: a.d, score: a.score, me: a.id === s.myId, alive: a.alive, ping: a.bot ? -1 : a.ping })).sort((a, b) => b.score - a.score) : [], ffa: isFfa(s.state) } : null,
     }, cam.position);
+  }
+  private openChat() {
+    this.chatOpen = true; this.input.setTyping(true); const inp = this.hud.chatBox(true);
+    const close = () => { inp.removeEventListener('keydown', key); inp.removeEventListener('blur', close); this.hud.chatBox(false); this.input.setTyping(false); this.chatOpen = false; };
+    const key = (e: KeyboardEvent) => { e.stopPropagation(); if (e.code === 'Enter' || e.code === 'NumpadEnter') { const t = inp.value.trim(); if (t) this.onChat(t); close(); } else if (e.code === 'Escape') close(); };
+    inp.addEventListener('keydown', key); inp.addEventListener('blur', close);
   }
   /** Throwing and cycling gadgets. */
   private gadgets(dt: number, s: Session | null) {

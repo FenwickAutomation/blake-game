@@ -8,9 +8,10 @@ import { MAPS, MAP_ORDER } from '../../../shared/maps';
 import { DIFFS, MODES, type Difficulty, type MatchConfig, type ModeId } from '../../../shared/sim/types';
 import { Hud } from './hud';
 import type { Net } from '../core/net';
+import { profile, levelFor, myLevel, rankFor, favouriteWeapon, resetProfile, unlocksAt, MAX_LEVEL, type Award } from '../core/profile';
 import type { ResultView as MatchResult } from '../game/view';
 import { ATTACKERS, DEFENDERS, OPERATORS, opFor } from '../../../shared/operators';
-import { WEAPONS, PRIMARIES, SECONDARIES, OPTICS, statBars, type WeaponDef, type OpticId, type LaserColor } from '../../../shared/weapons';
+import { WEAPONS, PRIMARIES, SECONDARIES, OPTICS, SKINS, UNIFORMS, LASER_LEVEL, statBars, type WeaponDef, type OpticId, type LaserColor } from '../../../shared/weapons';
 
 const $ = (id: string) => document.getElementById(id)!;
 export interface MenuActions { net: Net; play: (cfg: MatchConfig) => void; resume: () => void; restart: () => void; quitToMenu: () => void; gfxChanged: () => void }
@@ -31,7 +32,7 @@ export class Menu {
       { id: 'loadout', label: 'LOADOUT', run: () => this.showLoadout(true) },
       { id: 'ops', label: 'OPERATORS', run: () => this.showLoadout(true, 'ops') },
       { id: 'settings', label: 'SETTINGS', run: () => this.toggle('settings', this.titlePanel) },
-      { id: 'stats', label: 'STATS', soon: true },
+      { id: 'stats', label: 'STATS', run: () => this.toggle('stats', this.titlePanel) },
       { id: 'credits', label: 'CREDITS', run: () => this.toggle('credits', this.titlePanel) },
       { id: 'quit', label: 'QUIT', run: () => this.toggle('quit', this.titlePanel) },
     ]);
@@ -47,6 +48,27 @@ export class Menu {
     addEventListener('keydown', (e) => { if (e.code === 'Escape' && this.loadoutOpen && !this.input.capture) this.showLoadout(false); });
     $('lo-att').addEventListener('click', () => {});
     addEventListener('resize', () => this.preview.resize());
+    this.refreshCareer();
+  }
+  /** Level badge on the title screen. */
+  refreshCareer() {
+    const l = levelFor(profile.xp), name = (store.get<string>('name', '') || 'OPERATOR').toUpperCase();
+    $('career').innerHTML = `<div class="lv">${l.level}</div><div class="cz"><b>${name.replace(/[<>&]/g, '')}</b><span>${rankFor(l.level)} · ${l.level >= MAX_LEVEL ? 'MAX LEVEL' : `${l.into} / ${l.need} XP`}</span><div class="xpbar"><i style="width:${l.level >= MAX_LEVEL ? 100 : Math.round((l.into / l.need) * 100)}%"></i></div></div>`;
+  }
+  private statsPanel(p: HTMLElement) {
+    const P = profile, l = levelFor(P.xp), pct = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : '—'), hrs = P.seconds / 3600;
+    const cell = (label: string, v: string | number) => `<div><b>${v}</b><span>${label}</span></div>`;
+    let next = ''; for (let i = l.level + 1; i <= MAX_LEVEL && !next; i++) { const u = unlocksAt(i); if (u.length) next = `Level ${i}: ${u.join(', ')}`; }
+    p.insertAdjacentHTML('beforeend', `<h3>STATS</h3><div class="sub">Your career on this device. Play matches to earn XP, level up and unlock new gear.</div>
+      <div class="career big"><div class="lv">${l.level}</div><div class="cz"><b>${rankFor(l.level)}</b><span>${l.level >= MAX_LEVEL ? 'MAX LEVEL' : `${l.into} / ${l.need} XP to level ${l.level + 1}`}</span><div class="xpbar"><i style="width:${Math.round((l.into / l.need) * 100)}%"></i></div></div></div>
+      <p class="note">${next ? 'NEXT UNLOCK — ' + next : 'Everything is unlocked.'}</p>
+      <h4>COMBAT</h4><div class="statgrid">${cell('KILLS', P.kills)}${cell('DEATHS', P.deaths)}${cell('K/D RATIO', P.deaths ? (P.kills / P.deaths).toFixed(2) : P.kills ? P.kills.toFixed(2) : '—')}${cell('ACCURACY', pct(P.hits, P.shots))}${cell('HEADSHOT RATE', pct(P.headshots, P.kills))}${cell('BEST MATCH', P.bestKills ? P.bestKills + ' kills' : '—')}</div>
+      <h4>MATCHES</h4><div class="statgrid">${cell('PLAYED', P.matches)}${cell('WINS', P.wins)}${cell('WIN RATE', pct(P.wins, P.matches))}${cell('TIME PLAYED', hrs >= 1 ? hrs.toFixed(1) + ' h' : Math.round(P.seconds / 60) + ' min')}${cell('TOTAL XP', P.xp.toLocaleString())}${cell('SHOTS FIRED', P.shots.toLocaleString())}</div>
+      <h4>FAVOURITE WEAPON</h4><p class="fav">${favouriteWeapon()}</p>`);
+    const ks = Object.entries(P.weaponKills).sort((a, b) => b[1] - a[1]).slice(0, 5), top = ks[0]?.[1] ?? 1;
+    if (ks.length) p.insertAdjacentHTML('beforeend', `<div class="wk">${ks.map(([w, n]) => `<div><span>${WEAPONS[w]?.name ?? w}</span><div><i style="width:${Math.round((n / top) * 100)}%"></i></div><b>${n}</b></div>`).join('')}</div>`);
+    const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'RESET STATS'; let armed = false;
+    this.click(b, () => { if (!armed) { armed = true; b.textContent = 'CLICK AGAIN TO ERASE EVERYTHING'; return; } resetProfile(); this.refreshCareer(); this.render('stats', p); }, 'back'); p.appendChild(b);
   }
   private click(el: HTMLElement, fn: () => void, sound: 'click' | 'start' | 'back' = 'click') {
     el.addEventListener('mouseenter', () => this.audio.ui('hover'));
@@ -73,7 +95,7 @@ export class Menu {
   }
   private render(kind: string, panel: HTMLElement) {
     panel.innerHTML = '';
-    if (kind === 'play') this.playPanel(panel); else if (kind === 'mp') this.mpPanel(panel); else if (kind === 'settings') this.settingsPanel(panel); else if (kind === 'credits') this.creditsPanel(panel); else this.quitPanel(panel);
+    if (kind === 'play') this.playPanel(panel); else if (kind === 'mp') this.mpPanel(panel); else if (kind === 'stats') this.statsPanel(panel); else if (kind === 'settings') this.settingsPanel(panel); else if (kind === 'credits') this.creditsPanel(panel); else this.quitPanel(panel);
   }
 
   // ------------------------------------------------------------------ operation setup
@@ -145,11 +167,12 @@ export class Menu {
     else if (host) { const all = L.players.every((x) => x.ready || x.host), go = btn(all ? 'START MATCH' : 'WAITING FOR EVERYONE TO READY UP', () => { if (all) net.send({ t: 'start' }); }, 'btn go' + (all ? '' : ' wait'), 'start'); p.appendChild(go); }
     else p.insertAdjacentHTML('beforeend', '<p class="note" style="margin-top:14px">The host picks the map and mode and starts the match once everyone is ready.</p>');
   }
-  showEnd(r: MatchResult | null, ffa = false, online = false) {
+  showEnd(r: MatchResult | null, ffa = false, online = false, aw: Award | null = null) {
     $('endscreen').classList.toggle('show', !!r); if (!r) return;
     $('end-again').style.display = online ? 'none' : ''; $('end-menu').textContent = online ? 'LEAVE LOBBY' : 'MAIN MENU'; $('end-note').textContent = online ? 'Returning to the lobby in a few seconds…' : '';
     const t = $('end-title'); t.textContent = r.title; t.className = r.win ? 'win' : 'lose'; $('end-sub').textContent = r.sub; $('end-mvp').innerHTML = `MVP  <b>${r.mvp}</b>`;
     $('end-table').innerHTML = Hud.tableHtml(r.rows, ffa);
+    $('end-xp').innerHTML = aw ? `<div class="xp-total">+${aw.total} XP</div><div class="xp-parts">${aw.parts.map(([n, v]) => `<span>${n} <b>+${v}</b></span>`).join('')}</div>${aw.after > aw.before ? `<div class="lvup">LEVEL UP — YOU ARE NOW LEVEL ${aw.after}${aw.unlocked.length ? `<small>UNLOCKED: ${aw.unlocked.join(' · ')}</small>` : ''}</div>` : `<div class="xpbar"><i style="width:${Math.round((aw.into / aw.need) * 100)}%"></i></div>`}` : '';
   }
 
   // ------------------------------------------------------------------ settings
@@ -217,6 +240,7 @@ export class Menu {
       slider('Field of view', () => S.fov, (v) => { S.fov = v; }, 60, 105, 1, (v) => v + '°');
       head('MOVEMENT');
       seg('Lean', [['hold', 'HOLD'], ['toggle', 'TOGGLE']], () => S.leanMode, (v) => { S.leanMode = v; });
+      seg('Aim down sights', [['hold', 'HOLD'], ['toggle', 'TOGGLE']], () => S.adsMode, (v) => { S.adsMode = v; });
       seg('Crouch', [['toggle', 'TOGGLE'], ['hold', 'HOLD']], () => S.crouchMode, (v) => { S.crouchMode = v; });
       head('CROSSHAIR');
       seg('Style', [['cross', 'CROSS'], ['tee', 'T-SHAPE'], ['dot', 'DOT'], ['circle', 'CIRCLE'], ['none', 'NONE']], () => S.crosshair, (v) => { S.crosshair = v; });
@@ -309,7 +333,7 @@ export class Menu {
       this.click(b, () => { if (this.loTab === 'primary') loadout.primary = w.id; else loadout.secondary = w.id; saveLoadout(); this.renderLoadout(); });
       list.appendChild(b);
     }
-    this.preview.setWeapon(def, att, loadout.laserColor);
+    this.preview.setWeapon(def, att, loadout.laserColor, loadout.skin);
     $('lo-name').textContent = def.name; $('lo-role').textContent = def.role.toUpperCase(); $('lo-desc').textContent = def.desc;
     // stats
     const bars = statBars(def);
@@ -317,16 +341,19 @@ export class Menu {
       + `<div class="nums"><div><b>${def.damage}${def.pellets > 1 ? '×' + def.pellets : ''}</b><span>DAMAGE</span></div><div><b>${def.rpm}</b><span>RPM</span></div><div><b>${def.mag}</b><span>MAGAZINE</span></div><div><b>${def.shellReload ? 'SHELLS' : def.reloadTime.toFixed(1) + 's'}</b><span>RELOAD</span></div></div>`;
     // attachments
     const box = $('lo-att'); box.innerHTML = '';
-    const group = <T extends string>(title: string, opts: [T, string][], cur: T, set: (v: T) => void, note = '') => {
+    const lvl = myLevel();
+    const group = <T extends string>(title: string, opts: [T, string][], cur: T, set: (v: T) => void, note = '', need: (v: T) => number = () => 1) => {
       const g = document.createElement('div'); g.className = 'att'; g.innerHTML = `<h5>${title}</h5><div class="seg"></div>${note ? `<small>${note}</small>` : ''}`;
       const sg = g.querySelector('.seg')!;
-      for (const [v, name] of opts) { const b = document.createElement('button'); b.textContent = name; if (v === cur) b.classList.add('on'); this.click(b, () => { set(v); saveLoadout(); this.renderLoadout(); }); sg.appendChild(b); }
+      for (const [v, name] of opts) { const b = document.createElement('button'), lock = need(v) > lvl; b.innerHTML = lock ? `${name}<em>LVL ${need(v)}</em>` : name; if (v === cur) b.classList.add('on'); if (lock) b.classList.add('lock'); else this.click(b, () => { set(v); saveLoadout(); this.renderLoadout(); }); sg.appendChild(b); }
       box.appendChild(g);
     };
     group<OpticId>('OPTIC', def.optics.map((o) => [o, OPTICS[o].name.toUpperCase()]), att.optic, (v) => { att.optic = v; });
     if (def.suppressor) group('BARREL', [['off', 'STANDARD'], ['on', 'SUPPRESSOR']], att.suppressor ? 'on' : 'off', (v) => { att.suppressor = v === 'on'; }, 'Quieter with no muzzle flash or tracers, slightly less recoil.');
     if (def.grip) group('UNDERBARREL', [['off', 'NONE'], ['on', 'VERTICAL GRIP']], att.grip ? 'on' : 'off', (v) => { att.grip = v === 'on'; }, 'Reduces recoil by 20%.');
     group('LASER SIGHT', [['off', 'NONE'], ['on', 'FITTED']], att.laser ? 'on' : 'off', (v) => { att.laser = v === 'on'; }, 'Tighter hip fire, but enemies can see the beam.');
-    if (att.laser) group<LaserColor>('LASER COLOUR', [['red', 'RED'], ['green', 'GREEN'], ['purple', 'PURPLE']], loadout.laserColor, (v) => { loadout.laserColor = v; });
+    if (att.laser) group<LaserColor>('LASER COLOUR', (Object.keys(LASER_LEVEL) as LaserColor[]).map((c) => [c, c.toUpperCase()]), loadout.laserColor, (v) => { loadout.laserColor = v; }, '', (v) => LASER_LEVEL[v]);
+    group<string>('WEAPON FINISH', Object.values(SKINS).map((k) => [k.id, k.name.toUpperCase()]), loadout.skin, (v) => { loadout.skin = v; }, 'Finishes are unlocked by levelling up.', (v) => SKINS[v].level);
+    group<string>('UNIFORM', Object.values(UNIFORMS).map((k) => [k.id, k.name.toUpperCase()]), loadout.uniform, (v) => { loadout.uniform = v; }, '', (v) => UNIFORMS[v].level);
   }
 }

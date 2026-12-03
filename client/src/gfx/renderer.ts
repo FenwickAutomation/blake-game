@@ -43,6 +43,8 @@ export class Gfx {
   private sun: THREE.DirectionalLight | null = null;
   private damage = 0; private lastYaw = 0; private lastPitch = 0;
   private expo: ExposureEffect | null = null; private bc: BrightnessContrastEffect | null = null; private hs: HueSaturationEffect | null = null;
+  /** 0..1: how badly hurt the player is (drains colour from the picture). */
+  lowHealth = 0; private lowShown = 0;
   private exposure = 1; exposureTarget = 1; grade = { contrast: 0.08, saturation: -0.08, brightness: -0.01 };
   baseVignette = 0.5;
 
@@ -114,7 +116,9 @@ export class Gfx {
     this.exposure += (this.exposureTarget - this.exposure) * Math.min(1, dt * 1.6); if (this.expo) this.expo.value = this.exposure;
     this.damage *= Math.exp(-dt * 3.2);
     const d = this.damage; this.ca.offset.set(d * 0.006, d * 0.004);
-    this.vignette.darkness = this.baseVignette + d * 0.35;
+    this.lowShown += (this.lowHealth - this.lowShown) * Math.min(1, dt * 3);
+    this.vignette.darkness = this.baseVignette + d * 0.35 + this.lowShown * 0.22;
+    if (this.hs) this.hs.saturation = this.grade.saturation - this.lowShown * 0.55;
     if (this.dofPass) this.dofPass.enabled = inGame && ads > 0.25;
     if (this.dof) this.dof.bokehScale = 2.2 * ads;
     if (this.blur) {

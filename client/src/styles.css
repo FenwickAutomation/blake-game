@@ -215,3 +215,24 @@ kbd { font-family:var(--head); font-weight:600; font-size:12px; letter-spacing:.
 .pl { display:flex; align-items:center; gap:8px; padding:7px 10px; background:rgba(255,255,255,.04); border-bottom:1px solid rgba(255,255,255,.05); font-family:var(--head); letter-spacing:.08em; font-size:14px; } .pl.me { background:rgba(255,178,56,.12); } .pl b { font-weight:600; flex:1; overflow:hidden; text-overflow:ellipsis; }
 .pl i { font-style:normal; font-size:10px; letter-spacing:.16em; padding:1px 5px; border:1px solid var(--accent); color:var(--accent); } .pl span { font-size:11px; letter-spacing:.14em; color:#7c828b; } .pl span.rd { color:#7ddc8a; } .pl.empty { color:#5d636c; justify-content:center; font-size:12px; }
 .seg.ro button { cursor:default; opacity:.6; } .seg.ro button.on { opacity:1; } .btn.go.wait { background:rgba(255,255,255,.06); color:#8a9099; border-color:var(--line); font-size:13px; cursor:default; }
+
+/* career, stats and XP */
+#career, .career { display:flex; align-items:center; gap:14px; } #career { position:absolute; left:50%; bottom:22px; margin-left:-150px; width:300px; opacity:0; animation:fadein .6s .9s forwards; }
+.lv { width:54px; height:54px; flex:none; display:grid; place-items:center; font-family:var(--head); font-weight:700; font-size:26px; color:#14110a; background:var(--accent); clip-path:polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+.cz { flex:1; min-width:0; } .cz b { display:block; font-family:var(--head); font-weight:600; letter-spacing:.18em; font-size:16px; } .cz span { display:block; font-family:var(--head); font-size:11px; letter-spacing:.16em; color:#9aa0a8; margin:1px 0 5px; }
+.xpbar { height:3px; background:rgba(255,255,255,.12); } .xpbar i { display:block; height:100%; background:var(--accent); transition:width .8s; }
+.career.big { margin:14px 0 6px; } .career.big .lv { width:72px; height:72px; font-size:34px; } .career.big .cz b { font-size:22px; }
+.statgrid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; } .statgrid div { padding:12px 10px; background:rgba(255,255,255,.04); border:1px solid var(--line); } .statgrid b { display:block; font-family:var(--head); font-weight:700; font-size:24px; letter-spacing:.04em; } .statgrid span { font-family:var(--head); font-size:10.5px; letter-spacing:.18em; color:#8d939c; }
+.fav { font-family:var(--head); font-weight:600; font-size:17px; letter-spacing:.12em; color:#fff !important; } .wk > div { display:grid; grid-template-columns:150px 1fr 34px; gap:10px; align-items:center; font-family:var(--head); font-size:12.5px; letter-spacing:.1em; color:#aab0b8; margin:5px 0; } .wk > div > div { height:4px; background:rgba(255,255,255,.08); } .wk i { display:block; height:100%; background:var(--accent); } .wk b { text-align:right; color:#fff; }
+#end-xp { margin:10px 0 4px; } .xp-total { font-family:var(--head); font-weight:700; font-size:26px; letter-spacing:.12em; color:var(--accent); } .xp-parts { display:flex; flex-wrap:wrap; gap:4px 14px; font-family:var(--head); font-size:11.5px; letter-spacing:.14em; color:#8d939c; margin:2px 0 8px; } .xp-parts b { color:#d5d8dc; }
+.lvup { padding:9px 12px; font-family:var(--head); font-weight:700; letter-spacing:.2em; font-size:15px; color:#14110a; background:var(--accent); } .lvup small { display:block; font-size:11px; letter-spacing:.14em; font-weight:600; opacity:.8; }
+.att .seg button.lock { opacity:.45; cursor:default; } .att .seg button em { display:block; font-style:normal; font-size:9.5px; letter-spacing:.14em; color:var(--accent); }
+@keyframes fadein { to { opacity:1; } }
+
+/* score pop-ups, chat */
+#popups { position:absolute; left:50%; top:58%; transform:translateX(-50%); display:flex; flex-direction:column; align-items:center; gap:3px; pointer-events:none; }
+#popups div { font-family:var(--head); font-weight:600; font-size:14px; letter-spacing:.2em; color:#fff; text-shadow:0 1px 6px rgba(0,0,0,.9); animation:popin .18s ease-out; transition:opacity .5s, transform .5s; } #popups div b { color:var(--accent); margin-left:8px; }
+#popups div.big { font-size:26px; font-weight:700; letter-spacing:.3em; color:var(--accent); } #popups div.out { opacity:0; transform:translateY(-8px); }
+@keyframes popin { from { opacity:0; transform:scale(1.25); } to { opacity:1; transform:none; } }
+#chat-in { position:absolute; left:34px; bottom:210px; width:340px; padding:8px 10px; font-family:var(--body, sans-serif); font-size:13px; color:#fff; background:rgba(10,12,14,.82); border:1px solid var(--accent); outline:none; display:none; pointer-events:auto; } #chat-in.show { display:block; }
+#radio .chat b { color:#9fcbff; } #radio .chat.theirs b { color:#ffc59f; }

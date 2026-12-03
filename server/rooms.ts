@@ -27,7 +27,7 @@ class ServerBody implements HumanBody {
     this.health = Math.max(0, this.health - amount);
   }
 }
-interface Client { ws: WebSocket; id: number; name: string; team: number; ready: boolean; body: ServerBody; human: Human | null; atk?: string; def?: string; ping: number; loaded: boolean; lastShot: number; lastNade: number; lastMsg: number }
+interface Client { ws: WebSocket; id: number; name: string; team: number; ready: boolean; body: ServerBody; human: Human | null; atk?: string; def?: string; ping: number; loaded: boolean; lastShot: number; lastNade: number; lastMsg: number; lastChat: number }
 
 const DEFAULT_CFG: MatchConfig = { mode: 'bomb', difficulty: 'regular', teamSize: 3, map: 'house', bots: true, wins: 4 };
 export function cleanCfg(c: Partial<MatchConfig> | undefined): MatchConfig {
@@ -47,7 +47,7 @@ export class Room {
   add(ws: WebSocket, id: number, name: string, atk?: string, def?: string): Client | string {
     if (this.clients.length >= 10) return 'That lobby is full (10 players).';
     const count = [0, 0]; for (const p of this.clients) count[p.team]++;
-    const c: Client = { ws, id, name, team: count[0] <= count[1] ? 0 : 1, ready: false, body: new ServerBody(), human: null, atk, def, ping: 0, loaded: false, lastShot: 0, lastNade: 0, lastMsg: Date.now() };
+    const c: Client = { ws, id, name, team: count[0] <= count[1] ? 0 : 1, ready: false, body: new ServerBody(), human: null, atk, def, ping: 0, loaded: false, lastShot: 0, lastNade: 0, lastMsg: Date.now(), lastChat: 0 };
     this.clients.push(c); if (this.hostId < 0) this.hostId = id;
     this.broadcastLobby();
     if (this.match && !this.match.ended) this.enter(c); // join a match already in progress
@@ -79,6 +79,7 @@ export class Room {
     c.lastMsg = Date.now();
     const match = this.match, h = c.human;
     switch (m.t) {
+      case 'chat': { const now = Date.now(), text = String(m.text ?? '').replace(/[<>&\n\r]/g, '').trim().slice(0, 90); if (!text || now - c.lastChat < 700) break; c.lastChat = now; for (const o of this.clients) this.send(o, { t: 'chat', from: c.name, team: c.human ? c.human.team : c.team, text }); break; }
       case 'ready': c.ready = !!m.ready; this.broadcastLobby(); break;
       case 'team': if (!match) { c.team = m.team === 1 ? 1 : 0; this.broadcastLobby(); } break;
       case 'ops': c.atk = String(m.atk).slice(0, 20); c.def = String(m.def).slice(0, 20); if (h) { h.atk = c.atk; h.def = c.def; } break;

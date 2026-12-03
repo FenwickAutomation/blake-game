@@ -31,7 +31,7 @@ export interface ActorState {
 export interface BombState { planted: boolean; p: V3; timer: number; progress: number; action: '' | 'plant' | 'defuse'; by: number }
 export interface MatchState {
   time: number; mode: string; clock: number; limit: number; teamScore: [number, number]; phase: 'prep' | 'live' | 'planted' | 'over'; phaseT: number;
-  round: number; attackTeam: number; frozen: boolean; bomb: BombState; actors: ActorState[]; ended: MatchResult | null;
+  round: number; attackTeam: number; wins: number; frozen: boolean; bomb: BombState; actors: ActorState[]; ended: MatchResult | null;
 }
 export interface MatchResult { title: string; sub: string; winTeam: number; ffaWinner: number; rows: { id: number; name: string; team: number; k: number; d: number; score: number }[]; mvp: string }
 export const v3 = (v: { x: number; y: number; z: number }): V3 => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];

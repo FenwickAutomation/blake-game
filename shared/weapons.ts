@@ -1,7 +1,7 @@
 // Weapon statistics, shared by client and server so both agree on damage and timing.
 export type WeaponClass = 'ar' | 'smg' | 'shotgun' | 'dmr' | 'lmg' | 'sniper' | 'pistol' | 'revolver' | 'mp';
 export type OpticId = 'iron' | 'reddot' | 'holo' | 'x25' | 'x4';
-export type LaserColor = 'red' | 'green' | 'purple';
+export type LaserColor = 'red' | 'green' | 'purple' | 'blue' | 'orange' | 'white';
 
 export interface WeaponDef {
   id: string; name: string; cls: WeaponClass; slot: 'primary' | 'secondary'; role: string; desc: string;
@@ -15,13 +15,33 @@ export interface WeaponDef {
   optics: OpticId[]; suppressor: boolean; grip: boolean;
 }
 export interface Attachments { optic: OpticId; suppressor: boolean; grip: boolean; laser: boolean }
-export interface Loadout { primary: string; secondary: string; att: Record<string, Attachments>; laserColor: LaserColor; /** chosen attacker and defender operators */ atk: string; def: string; skin: string }
+export interface Loadout { primary: string; secondary: string; att: Record<string, Attachments>; laserColor: LaserColor; /** chosen attacker and defender operators */ atk: string; def: string; skin: string; uniform: string }
 
 export const OPTICS: Record<OpticId, { name: string; zoom: number }> = {
   iron: { name: 'Iron sights', zoom: 1.15 }, reddot: { name: 'Red dot', zoom: 1.3 }, holo: { name: 'Holographic', zoom: 1.3 },
   x25: { name: '2.5x scope', zoom: 2.5 }, x4: { name: '4x scope', zoom: 4 },
 };
-export const LASER_HEX: Record<LaserColor, number> = { red: 0xff2a2a, green: 0x36ff5a, purple: 0xb04cff };
+export const LASER_HEX: Record<LaserColor, number> = { red: 0xff2a2a, green: 0x36ff5a, purple: 0xb04cff, blue: 0x2f8bff, orange: 0xff8a1e, white: 0xf2f6ff };
+/** Level needed to use each laser colour. */
+export const LASER_LEVEL: Record<LaserColor, number> = { red: 1, green: 3, purple: 5, blue: 7, orange: 9, white: 12 };
+/** Weapon finishes, unlocked by levelling up. Colours are for the body (polymer) and the metal parts. */
+export interface SkinDef { id: string; name: string; level: number; body: number; metal: number; shine: number }
+export const SKINS: Record<string, SkinDef> = {
+  standard: { id: 'standard', name: 'Standard Black', level: 1, body: 0x17181a, metal: 0x24272b, shine: 0 },
+  tan: { id: 'tan', name: 'Desert Tan', level: 2, body: 0x8a7558, metal: 0x5d5142, shine: 0 },
+  olive: { id: 'olive', name: 'Olive Drab', level: 4, body: 0x474d3a, metal: 0x2e3228, shine: 0 },
+  arctic: { id: 'arctic', name: 'Arctic', level: 6, body: 0xc9ccd0, metal: 0x8c9198, shine: 0.1 },
+  crimson: { id: 'crimson', name: 'Crimson', level: 8, body: 0x6a1216, metal: 0x2a1a1c, shine: 0.15 },
+  cobalt: { id: 'cobalt', name: 'Cobalt', level: 10, body: 0x1b2f52, metal: 0x1a2230, shine: 0.2 },
+  gold: { id: 'gold', name: 'Gold Plated', level: 15, body: 0x1a1a1c, metal: 0xc79a2e, shine: 1 },
+};
+/** Uniform colours for your own sleeves. */
+export const UNIFORMS: Record<string, { id: string; name: string; level: number; tint: number }> = {
+  standard: { id: 'standard', name: 'Woodland', level: 1, tint: 0xffffff },
+  black: { id: 'black', name: 'Night Ops', level: 5, tint: 0x3a3c42 },
+  desert: { id: 'desert', name: 'Desert', level: 11, tint: 0xf0c890 },
+  arctic: { id: 'arctic', name: 'Snow', level: 14, tint: 0xe8eef4 },
+};
 
 /** Builds a spray pattern: strong first kicks settling to a steady climb, with a side-to-side weave. */
 function pattern(first: number, sustain: number, side: number, period: number, bias = 0, n = 24): [number, number][] {
@@ -74,7 +94,7 @@ export function defaultAttachments(w: WeaponDef): Attachments {
 export function defaultLoadout(): Loadout {
   const att: Record<string, Attachments> = {};
   for (const w of Object.values(WEAPONS)) att[w.id] = defaultAttachments(w);
-  return { primary: 'ar', secondary: 'pistol', att, laserColor: 'red', atk: 'cinder', def: 'bulwark', skin: 'standard' };
+  return { primary: 'ar', secondary: 'pistol', att, laserColor: 'red', atk: 'cinder', def: 'bulwark', skin: 'standard', uniform: 'standard' };
 }
 /** Make sure a saved loadout only contains things that exist. */
 export function sanitizeLoadout(raw: Partial<Loadout> | null | undefined): Loadout {
@@ -82,7 +102,7 @@ export function sanitizeLoadout(raw: Partial<Loadout> | null | undefined): Loado
   if (raw.primary && WEAPONS[raw.primary]?.slot === 'primary') d.primary = raw.primary;
   if (raw.secondary && WEAPONS[raw.secondary]?.slot === 'secondary') d.secondary = raw.secondary;
   if (raw.laserColor && LASER_HEX[raw.laserColor]) d.laserColor = raw.laserColor;
-  if (typeof raw.atk === 'string') d.atk = raw.atk; if (typeof raw.def === 'string') d.def = raw.def; if (typeof raw.skin === 'string') d.skin = raw.skin;
+  if (typeof raw.atk === 'string') d.atk = raw.atk; if (typeof raw.def === 'string') d.def = raw.def; if (typeof raw.skin === 'string' && SKINS[raw.skin]) d.skin = raw.skin; if (typeof raw.uniform === 'string' && UNIFORMS[raw.uniform]) d.uniform = raw.uniform;
   for (const w of Object.values(WEAPONS)) {
     const a = raw.att?.[w.id]; if (!a) continue;
     d.att[w.id] = { optic: w.optics.includes(a.optic) ? a.optic : d.att[w.id].optic, suppressor: !!a.suppressor && w.suppressor, grip: !!a.grip && w.grip, laser: !!a.laser };

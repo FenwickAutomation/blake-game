@@ -103,6 +103,22 @@ export class Hud {
     if (!from) return;
     const el = document.createElement('i'); this.el.dmg.appendChild(el); this.dmg.push({ el, from: from.clone(), t: 1.6 });
   }
+  /** Score pop-up under the crosshair ("ENEMY DOWN +100"), and big call-outs ("DOUBLE KILL"). */
+  popup(text: string, big = false) {
+    let box = document.getElementById('popups'); if (!box) { box = document.createElement('div'); box.id = 'popups'; $('hud').appendChild(box); }
+    const row = document.createElement('div'); row.className = big ? 'big' : ''; row.innerHTML = text; box.appendChild(row); while (box.children.length > 4) box.firstChild!.remove();
+    setTimeout(() => row.classList.add('out'), big ? 2200 : 1500); setTimeout(() => row.remove(), big ? 2700 : 2000);
+  }
+  /** Text chat box. Returns the element so the game can read what was typed. */
+  chatBox(open: boolean): HTMLInputElement {
+    let inp = document.getElementById('chat-in') as HTMLInputElement | null;
+    if (!inp) { inp = document.createElement('input'); inp.id = 'chat-in'; inp.maxLength = 90; inp.placeholder = 'Type a message and press Enter'; inp.autocomplete = 'off'; $('hud').appendChild(inp); }
+    inp.classList.toggle('show', open); if (open) { inp.value = ''; inp.focus(); } else inp.blur(); return inp;
+  }
+  chat(name: string, text: string, mine: boolean) {
+    const row = document.createElement('div'); row.className = 'chat ' + (mine ? 'mine' : 'theirs'); const b = document.createElement('b'); b.textContent = name; row.append(b, document.createTextNode(text)); const r = this.el.radio; r.appendChild(row); while (r.children.length > 5) r.firstChild!.remove();
+    setTimeout(() => row.classList.add('out'), 7000); setTimeout(() => row.remove(), 7600);
+  }
   /** Team radio subtitle. */
   radio(name: string, text: string) {
     const row = document.createElement('div'); row.innerHTML = `<b>${name}</b>${text}`; const r = this.el.radio; r.appendChild(row); while (r.children.length > 4) r.firstChild!.remove();

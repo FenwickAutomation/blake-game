@@ -25,7 +25,8 @@ export type ClientMsg =
   | { t: 'act'; a: 'plant' | 'defuse' }
   | { t: 'door' }
   | { t: 'nade'; kind: NadeKind; o: V3; d: V3 }
-  | { t: 'mark'; p: V3; kind: string };
+  | { t: 'mark'; p: V3; kind: string }
+  | { t: 'chat'; text: string };
 
 export type ServerMsg =
   | { t: 'hello'; version: string; online: number }
@@ -34,4 +35,5 @@ export type ServerMsg =
   | { t: 'lobby'; lobby: LobbyState | null }
   | { t: 'start'; cfg: MatchConfig; you: number; dyn: { doors: number[][]; brks: number[]; glass: number[] } }
   | { t: 'snap'; s: MatchState; ev: Ev[]; you: YouState }
+  | { t: 'chat'; from: string; team: number; text: string }
   | { t: 'end' };

@@ -4,6 +4,12 @@ import type { Gfx } from '../gfx/renderer';
 import { getMaterial, patchBake } from './materials';
 import { SimWorld, type RayHit } from '../../../shared/sim/world';
 import { bakeProbes, bakeStatics } from './bake';
+import { GAME_VERSION } from '../../../shared/protocol';
+
+// Tiny browser database helper (used to remember baked lighting between visits).
+function idb(): Promise<IDBDatabase | null> { return new Promise((res) => { try { const r = indexedDB.open('lewis-siege', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); } }); }
+async function idbGet<T>(key: string): Promise<T | null> { const db = await idb(); if (!db) return null; return new Promise((res) => { try { const r = db.transaction('kv').objectStore('kv').get(key); r.onsuccess = () => res((r.result as T) ?? null); r.onerror = () => res(null); } catch { res(null); } }); }
+async function idbSet(key: string, v: unknown) { const db = await idb(); if (!db) return; try { const st = db.transaction('kv', 'readwrite').objectStore('kv'); const all = st.getAllKeys(); all.onsuccess = () => { for (const k of all.result) if (String(k).startsWith(key.split(':').slice(0, 2).join(':') + ':') && k !== key) st.delete(k); st.put(v, key); }; } catch { /* storage full or blocked */ } }
 import type { MapDef } from '../../../shared/maps';
 export type { RayHit };
 
@@ -25,7 +31,13 @@ export class Level extends SimWorld {
     stage('Baking light');
     await new Promise((r) => setTimeout(r, 30));
     const sunDir = info.sunDir.clone().normalize();
-    const T1 = performance.now(); await bakeStatics(lv, sunDir, info.skyLight, (f) => stage('Baking light ' + Math.round(f * 100) + '%')); lv.probes = bakeProbes(lv, sunDir, info.skyLight);
+    const T1 = performance.now(); {
+      // The light bake is slow, so remember the result on this device and reuse it next time.
+      let verts = 0; for (const m of data.statics) verts += m.geometry.attributes.position.count;
+      const key = `bake:${info.id}:${GAME_VERSION}:${verts}:${lv.nav.count}:${data.lights.length}`, saved = await idbGet<{ statics: Float32Array[]; probes: Level['probes'] }>(key);
+      if (saved && saved.statics.length === data.statics.length && saved.statics.every((a, i) => a.length === data.statics[i].geometry.attributes.position.count * 2)) { data.statics.forEach((m, i) => m.geometry.setAttribute('bake', new THREE.BufferAttribute(saved.statics[i], 2))); lv.probes = saved.probes; }
+      else { await bakeStatics(lv, sunDir, info.skyLight, (f) => stage('Baking light ' + Math.round(f * 100) + '%')); lv.probes = bakeProbes(lv, sunDir, info.skyLight); void idbSet(key, { statics: data.statics.map((m) => m.geometry.attributes.bake.array as Float32Array), probes: lv.probes }); }
+    }
     lv.timing = `build+nav ${Math.round(T1 - T0)}ms, bake ${Math.round(performance.now() - T1)}ms`;
     // props take the light level of the spot they stand on
     for (const p of data.props) { const u = { value: lv.bakeAt(p.position) }; p.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const mat = (m.material as THREE.Material).clone(); patchBake(mat, u); m.material = mat; } }); }

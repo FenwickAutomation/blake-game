@@ -8,11 +8,14 @@ export class Input {
   locked = false; private ignoreUntil = 0;
   /** While set, the next key / mouse button / wheel is reported here instead of the game (used by the key-bind screen). */
   capture: ((code: string) => void) | null = null;
+  /** True while the chat box is open: keys go to the text box, not the game. */
+  typing = false;
 
   constructor(private el: HTMLElement) {
     const grab = (code: string, e: Event) => { if (!this.capture) return false; e.preventDefault(); e.stopPropagation(); const c = this.capture; this.capture = null; c(code); return true; };
     addEventListener('keydown', (e) => {
       if (grab(e.code, e)) return;
+      if (this.typing) return;
       if (this.locked && (e.code === 'Tab' || e.code === 'Space' || e.ctrlKey || e.code.startsWith('Alt') || e.code.startsWith('F') && e.code.length <= 3 && e.code !== 'F11' && e.code !== 'F12' && e.code !== 'F5')) e.preventDefault();
       if (!e.repeat) { this.down.add(e.code); this.pressed.add(e.code); }
     }, true);
@@ -37,6 +40,7 @@ export class Input {
       if (!this.locked) this.down.clear();
     });
   }
+  setTyping(on: boolean) { this.typing = on; this.down.clear(); this.pressed.clear(); }
   lock() {
     if (this.locked) return;
     try {

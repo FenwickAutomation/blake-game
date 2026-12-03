@@ -12,6 +12,7 @@ import { MAPS } from '../../shared/maps';
 import { store } from './core/settings';
 import { Game } from './game/game';
 import { NetSession } from './game/session';
+import { award } from './core/profile';
 import type { MatchConfig } from '../../shared/sim/types';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
@@ -56,8 +57,9 @@ async function boot() {
     level = await Level.load(def, assets, gfx, (label) => setProgress(label.startsWith('Baking') ? 0.9 + (parseInt(label.slice(13)) || 0) * 0.0008 : 0.88, label));
     gfx.setGrade(def.grade);
     game = new Game(gfx, input, audio, level, hud);
-    game.onMatchEnd = (r) => { ended = true; setTimeout(() => { if (!ended) return; input.unlock(); show('pause', false); pauseShown = false; menu.showEnd(r, game.cfg.mode === 'ffa', online); }, 1800); };
+    game.onMatchEnd = (r, sum) => { ended = true; const aw = award(sum); menu.refreshCareer(); setTimeout(() => { if (!ended) return; input.unlock(); show('pause', false); pauseShown = false; menu.showEnd(r, game.cfg.mode === 'ffa', online, aw); if (aw.after > aw.before) audio.ui('complete'); }, 1800); };
     game.setVisible(false);
+    game.onChat = (text) => net.send({ t: 'chat', text });
     // Compile shaders + upload textures up front so the first seconds of play don't stutter.
     menuT = 0; placeMenuCamera(0);
     try { await gfx.renderer.compileAsync(gfx.scene, gfx.camera); } catch { /* optional */ }
@@ -113,6 +115,7 @@ async function boot() {
 
   net.onLobby = () => menu.lobbyChanged(); net.onError = (m) => menu.mpError(m);
   net.onStart = (m) => void deploy(m.cfg, { you: m.you, dyn: m.dyn });
+  net.onChat = (from, team, text) => { if (mode !== 'game' || !online) return; const s = game.session, me = s?.state.actors.find((a) => a.id === s.myId); hud.chat(from, text, !me || me.team === team); audio.ui('hover'); };
   net.onEnd = () => { if (online) void toMenu(false); };
   net.onDrop = () => { if (online) { void toMenu(false); menu.mpError('Lost connection to the server.'); } };
   net.onStatus = (ok) => menu.setNet(ok ? 'on' : 'off', ok ? `Server online · ${net.ping} ms` : 'Server offline · retrying');

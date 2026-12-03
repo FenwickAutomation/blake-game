@@ -88,7 +88,7 @@ function build(b: LevelBuilder) {
   b.box('roof', 0, 6.62, 3.3, 17.4, 0.14, len, { rot: new THREE.Euler(ang, 0, 0) }); b.box('roof', 0, 6.62, -3.3, 17.4, 0.14, len, { rot: new THREE.Euler(-ang, 0, 0) });
   for (const x of [-8, 8]) {
     const sh = new THREE.Shape(); sh.moveTo(-6.14, 5.6); sh.lineTo(6.14, 5.6); sh.lineTo(0, 7.52); sh.closePath();
-    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.24, bevelEnabled: false }).translate(0, 0, -0.12).rotateY(PI / 2).translate(x, 0, 0).toNonIndexed();
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.24, bevelEnabled: false }).translate(0, 0, -0.12).rotateY(PI / 2).translate(x, 0, 0);
     const p = g.attributes.position, uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getZ(i) / 1.6, p.getY(i) / 1.6);
     b.geom('brick', g);
   }

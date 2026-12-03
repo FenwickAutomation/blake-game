@@ -90,7 +90,7 @@ export const OFFICE: MapDef = {
   models: ['metal_office_desk', 'steel_frame_shelves_01', 'drawer_cabinet', 'sofa_02', 'Sofa_01', 'ArmChair_01', 'modern_coffee_table_01', 'planter_box_01', 'WoodenTable_01', 'Television_01', 'cardboard_box_01', 'wooden_crate_02', 'metal_trash_can',
     'wooden_bookshelf_worn', 'painted_wooden_cabinet', 'side_table_01', 'hanging_picture_frame_02', 'wall_clock', 'covered_car', 'concrete_road_barrier', 'Barrel_01', 'wooden_military_crate', 'street_lamp_01'],
   hdr: '/hdri/qwantani_night_puresky_1k.hdr', sky: '/hdri/qwantani_night_puresky_bg.jpg',
-  sunDir: new THREE.Vector3(-0.42, 0.68, 0.6), sunColor: 0xa9c4ff, sunIntensity: 0.55, envIntensity: 0.55, fill: 0.5, fillSky: 0x8fa6cc, fillGround: 0x3a3f4a, fog: [0x1b2330, 0.016], skyLight: 0.16, skyBrightness: 0.7, rain: true, night: true,
+  sunDir: new THREE.Vector3(-0.42, 0.68, 0.6), sunColor: 0xa9c4ff, sunIntensity: 0.9, envIntensity: 0.75, fill: 0.7, fillSky: 0x8fa6cc, fillGround: 0x3a3f4a, fog: [0x1b2330, 0.016], skyLight: 0.26, skyBrightness: 0.7, rain: true, night: true,
   grade: { contrast: 0.12, saturation: -0.12, brightness: 0.02 }, training: false, build,
   menuShots: [[[-16, 1.7, 20], [-10, 1.9, 18.5], [0, 3.5, 9]], [[-3.2, 1.6, 8.2], [0.5, 1.7, 7.4], [2, 3.4, 2]], [[-12.5, 4.9, 0.5], [-6, 4.9, 0.3], [6, 4.4, 0]], [[12.8, 1.6, -3], [9.4, 1.6, -3.2], [8, 1.2, -7]], [[17, 1.7, -15], [12, 2, -14], [0, 3, -9]]],
 };

@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { patchBake } from '../world/materials';
-import { LASER_HEX, type Attachments, type LaserColor, type OpticId, type WeaponDef } from '../../../shared/weapons';
+import { LASER_HEX, SKINS, UNIFORMS, type SkinDef, type Attachments, type LaserColor, type OpticId, type WeaponDef } from '../../../shared/weapons';
 
 export interface ReticleUniforms { uRight: { value: THREE.Vector3 }; uUp: { value: THREE.Vector3 }; uFwd: { value: THREE.Vector3 }; uType: { value: number }; uScale: { value: number }; uColor: { value: THREE.Color } }
 export interface GunRig {
@@ -35,20 +35,20 @@ function camoTex() {
 /** Light level where the player is standing: (sky + bounce, lamp). Shared by every first-person weapon material. */
 export const VIEW_LIGHT = { value: new THREE.Vector2(1, 0) };
 type Mats = ReturnType<typeof makeMats>;
-let MATS: Mats | null = null;
-function makeMats() {
+const MATS = new Map<string, Mats>();
+function makeMats(skin: SkinDef, tint: number) {
   const rough = noiseTex(150, 70), prough = noiseTex(190, 60);
   const std = (o: THREE.MeshStandardMaterialParameters) => patchBake(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o }), VIEW_LIGHT) as THREE.MeshStandardMaterial;
   return {
-    metal: std({ color: 0x24272b, metalness: 0.55, roughness: 1.0, roughnessMap: rough, envMapIntensity: 0.6 }),
+    metal: std({ color: skin.metal, metalness: 0.55 + skin.shine * 0.45, roughness: 1.0 - skin.shine * 0.65, roughnessMap: rough, envMapIntensity: 0.6 + skin.shine * 1.2 }),
     dark: std({ color: 0x101113, metalness: 0.5, roughness: 0.95, roughnessMap: rough, envMapIntensity: 0.6 }),
     steel: std({ color: 0x5c5f63, metalness: 0.85, roughness: 0.75, roughnessMap: rough, envMapIntensity: 0.8 }),
-    poly: std({ color: 0x17181a, metalness: 0, roughness: 1, roughnessMap: prough }),
+    poly: std({ color: skin.body, metalness: 0, roughness: 1 - skin.shine * 0.3, roughnessMap: prough }),
     fde: std({ color: 0x8a7558, metalness: 0, roughness: 0.95, roughnessMap: prough }),
     od: std({ color: 0x474d3a, metalness: 0, roughness: 0.95, roughnessMap: prough }),
     wood: std({ color: 0x5a3a22, metalness: 0, roughness: 0.6, roughnessMap: prough }),
     glove: std({ color: 0x1b1c1e, metalness: 0, roughness: 0.92 }), pad: std({ color: 0x0b0b0c, metalness: 0.1, roughness: 0.55 }),
-    sleeve: std({ map: camoTex(), metalness: 0, roughness: 0.95 }),
+    sleeve: std({ map: camoTex(), color: tint, metalness: 0, roughness: 0.95 }),
     black: new THREE.MeshBasicMaterial({ color: 0x000000 }),
     glass: new THREE.MeshPhysicalMaterial({ color: 0x223040, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.25, envMapIntensity: 2 }),
   };
@@ -324,8 +324,9 @@ function revolver(k: Kit, M: Mats, _a: Attachments): Built {
 }
 
 /** Build a complete weapon. `arms: false` gives a clean model for menus and icons. */
-export function buildWeapon(def: WeaponDef, a: Attachments, laserColor: LaserColor = 'red', arms = true): GunRig {
-  const M = MATS ?? (MATS = makeMats());
+export function buildWeapon(def: WeaponDef, a: Attachments, laserColor: LaserColor = 'red', arms = true, skin = 'standard', uniform = 'standard'): GunRig {
+  const key = `${SKINS[skin] ? skin : 'standard'}|${UNIFORMS[uniform] ? uniform : 'standard'}`; let M = MATS.get(key)!;
+  if (!M) { M = makeMats(SKINS[skin] ?? SKINS.standard, (UNIFORMS[uniform] ?? UNIFORMS.standard).tint); MATS.set(key, M); }
   const k = new Kit();
   const b = def.cls === 'ar' ? rifle(k, M, a, { hg: 0.275, barrel: 0.11, dmr: false }) : def.cls === 'dmr' ? rifle(k, M, a, { hg: 0.37, barrel: 0.17, dmr: true })
     : def.cls === 'smg' ? smg(k, M, a) : def.cls === 'shotgun' ? shotgun(k, M, a) : def.cls === 'lmg' ? lmg(k, M, a) : def.cls === 'sniper' ? sniper(k, M, a)

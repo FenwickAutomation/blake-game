@@ -11,6 +11,7 @@ export class Net {
   snap: { s: MatchState; you: YouState } | null = null; evs: Ev[] = [];
   onStatus: (ok: boolean) => void = () => {};
   onLobby: () => void = () => {}; onError: (msg: string) => void = () => {};
+  onChat: (from: string, team: number, text: string) => void = () => {};
   onStart: (m: StartMsg) => void = () => {}; onEnd: () => void = () => {}; onDrop: () => void = () => {};
   connect() {
     const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${WS_PATH}`;
@@ -26,6 +27,7 @@ export class Net {
         case 'error': this.onError(m.msg); break;
         case 'start': this.snap = null; this.evs = []; this.onStart(m); break;
         case 'snap': this.snap = { s: m.s, you: m.you }; if (m.ev.length) { for (const x of m.ev) this.evs.push(x); if (this.evs.length > 4000) this.evs.splice(0, this.evs.length - 4000); } break;
+        case 'chat': this.onChat(m.from, m.team, m.text); break;
         case 'end': this.onEnd(); break;
       }
     };

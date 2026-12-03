@@ -1,5 +1,6 @@
 // First-person weapon: firing, recoil, aiming, reload and all viewmodel animation.
 import * as THREE from 'three';
+import { settings } from '../core/settings';
 import { OPTICS, type Attachments, type LaserColor, type WeaponDef } from '../../../shared/weapons';
 import type { Input } from '../core/input';
 import type { Player } from './player';
@@ -37,12 +38,12 @@ export class Weapon {
   aimDir = new THREE.Vector3();
   onShot: (s: ShotInfo) => void = () => {};
   onCasing: (pos: THREE.Vector3, vel: THREE.Vector3, kind: CasingKind) => void = () => {};
-  onMelee: () => void = () => {};
+  onMelee: () => void = () => {}; private adsLatch = false;
 
-  constructor(public def: WeaponDef, public att: Attachments, laserColor: LaserColor, private camera: THREE.PerspectiveCamera, private audio: AudioEngine, flashShadow: boolean) {
+  constructor(public def: WeaponDef, public att: Attachments, laserColor: LaserColor, private camera: THREE.PerspectiveCamera, private audio: AudioEngine, flashShadow: boolean, skin = 'standard', uniform = 'standard') {
     this.ammo = def.mag; this.reserve = def.reserve; this.laserOn = att.laser;
     this.zoom = def.slot === 'secondary' ? (att.optic === 'reddot' ? 1.2 : 1.12) : OPTICS[att.optic].zoom;
-    this.rig = buildWeapon(def, att, laserColor, true);
+    this.rig = buildWeapon(def, att, laserColor, true, skin, uniform);
     this.holder.scale.setScalar(VM_SCALE); this.holder.add(this.anim); this.anim.add(this.rig.root); this.holder.visible = false;
     camera.add(this.holder);
     const fm = new THREE.MeshBasicMaterial({ map: FLASH_TEX ?? (FLASH_TEX = flashTexture()), color: new THREE.Color(5, 3.6, 2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
@@ -106,7 +107,8 @@ export class Weapon {
       }
     }
     // ---- aim ----
-    const wantAds = ready && input.held('ads') && !this.reloading && !player.sprinting && this.meleeT < 0;
+    if (settings.adsMode === 'toggle') { if (input.hit('ads')) this.adsLatch = !this.adsLatch; if (player.sprinting || this.reloading || !ready) this.adsLatch = false; } else this.adsLatch = input.held('ads');
+    const wantAds = ready && this.adsLatch && !this.reloading && !player.sprinting && this.meleeT < 0;
     this.ads = THREE.MathUtils.clamp(this.ads + (wantAds ? dt : -dt) / d.adsTime, 0, 1);
     const adsE = ease(this.ads);
     player.adsAmount = adsE; player.adsZoom = this.zoom; player.weaponSpeed = d.moveSpeed;

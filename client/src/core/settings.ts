@@ -7,7 +7,7 @@ export const ACTIONS = {
   forward: 'Move forward', back: 'Move back', left: 'Strafe left', right: 'Strafe right',
   leanLeft: 'Lean left', leanRight: 'Lean right', jump: 'Jump / vault', crouch: 'Crouch', sprint: 'Sprint', walk: 'Walk quietly',
   fire: 'Fire', ads: 'Aim down sights', reload: 'Reload', primary: 'Primary weapon', secondary: 'Secondary weapon', swap: 'Swap weapon',
-  melee: 'Melee / kick door', inspect: 'Inspect weapon', interact: 'Use door · plant · defuse', grenade: 'Throw gadget', gadget: 'Next gadget', ping: 'Ping for team', flashlight: 'Flashlight', laser: 'Laser sight', scoreboard: 'Scoreboard',
+  melee: 'Melee / kick door', inspect: 'Inspect weapon', interact: 'Use door · plant · defuse', grenade: 'Throw gadget', gadget: 'Next gadget', ping: 'Ping for team', chat: 'Text chat (online)', flashlight: 'Flashlight', laser: 'Laser sight', scoreboard: 'Scoreboard',
 } as const;
 export type Action = keyof typeof ACTIONS;
 
@@ -25,20 +25,20 @@ export interface Settings {
   sensitivity: number; adsSensitivity: number; invertY: boolean; fov: number;
   master: number; sfx: number; music: number; voice: number;
   quality: Quality | 'custom'; qualityAuto: boolean; gfx: GfxOptions;
-  leanMode: 'hold' | 'toggle'; crouchMode: 'toggle' | 'hold'; showFps: boolean;
+  leanMode: 'hold' | 'toggle'; crouchMode: 'toggle' | 'hold'; adsMode: 'hold' | 'toggle'; showFps: boolean;
   crosshair: CrosshairStyle; crosshairColor: string; colourblind: Colourblind;
   binds: Record<Action, string>;
 }
 export const DEFAULT_BINDS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', leanLeft: 'KeyQ', leanRight: 'KeyE', jump: 'Space', crouch: 'KeyC',
   sprint: 'ControlLeft', walk: 'ShiftLeft', fire: 'Mouse0', ads: 'Mouse2', reload: 'KeyR', primary: 'Digit1', secondary: 'Digit2', swap: 'WheelDown',
-  melee: 'KeyV', inspect: 'KeyT', interact: 'KeyF', grenade: 'KeyG', gadget: 'Digit3', ping: 'Mouse1', flashlight: 'KeyF', laser: 'KeyL', scoreboard: 'Tab',
+  melee: 'KeyV', inspect: 'KeyT', interact: 'KeyF', grenade: 'KeyG', gadget: 'Digit3', ping: 'Mouse1', chat: 'Enter', flashlight: 'KeyF', laser: 'KeyL', scoreboard: 'Tab',
 };
 export const CROSSHAIR_COLORS: Record<string, string> = { White: '#ffffff', Green: '#35ff6b', Cyan: '#3df0ff', Yellow: '#ffe14a', Magenta: '#ff4adf', Red: '#ff4a4a' };
 
 const DEFAULTS: Settings = {
   sensitivity: 6, adsSensitivity: 0.75, invertY: false, fov: 80, master: 0.8, sfx: 1, music: 0.6, voice: 0.8,
-  quality: 'medium', qualityAuto: true, gfx: { ...PRESETS.medium }, leanMode: 'hold', crouchMode: 'toggle', showFps: false,
+  quality: 'medium', qualityAuto: true, gfx: { ...PRESETS.medium }, leanMode: 'hold', crouchMode: 'toggle', adsMode: 'hold', showFps: false,
   crosshair: 'cross', crosshairColor: '#ffffff', colourblind: 'off', binds: { ...DEFAULT_BINDS },
 };
 const KEY = 'lewis-siege:settings:v1';

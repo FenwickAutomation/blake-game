@@ -26,14 +26,14 @@ export class WeaponPreview {
     c.addEventListener('pointermove', (e) => { if (!this.dragging) return; this.targetYaw += e.movementX * 0.01; this.pitch = THREE.MathUtils.clamp(this.pitch + e.movementY * 0.006, -0.7, 0.7); });
   }
   private dispose(o: THREE.Object3D) { o.traverse((n) => { const m = n as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); }
-  private place(def: WeaponDef, att: Attachments, laser: LaserColor) {
-    const rig = buildWeapon(def, att, laser, false);
+  private place(def: WeaponDef, att: Attachments, laser: LaserColor, skin = 'standard') {
+    const rig = buildWeapon(def, att, laser, false, skin);
     rig.root.position.set(0, 0.035, -rig.center); // centre the gun on the turntable
     return rig;
   }
-  setWeapon(def: WeaponDef, att: Attachments, laser: LaserColor) {
+  setWeapon(def: WeaponDef, att: Attachments, laser: LaserColor, skin = 'standard') {
     if (this.model) { this.pivot.remove(this.model); this.dispose(this.model); }
-    const rig = this.place(def, att, laser); this.model = rig.root; this.pivot.add(rig.root);
+    const rig = this.place(def, att, laser, skin); this.model = rig.root; this.pivot.add(rig.root);
     this.len = rig.length; this.fit();
   }
   private len = 0.8;

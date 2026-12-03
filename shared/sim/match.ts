@@ -358,7 +358,7 @@ export class Match {
     const b = this.bomb, actors: ActorState[] = [];
     for (const c of this.all) actors.push({ id: c.id, name: c.name, team: c.team, bot: c.isBot, alive: c.alive, op: c.op.id, weapon: c.weaponId, x: c.pos.x, y: c.pos.y, z: c.pos.z, yaw: c.yaw, pitch: c.pitch, crouch: c.crouch, lean: c.lean, speed: c.speed,
       alert: c.isBot ? (c as Bot).alert : 1, hp: c.health, armour: c.armour, k: c.kills, d: c.deaths, score: c.score, ping: c.ping, light: c.lightOn, prot: this.isProtected(c) });
-    return { time: this.time, mode: this.cfg.mode, clock: this.clock, limit: this.limit, teamScore: [this.teamScore[0], this.teamScore[1]], phase: this.phase, phaseT: this.phaseT, round: this.round, attackTeam: this.attackTeam, frozen: this.frozen,
+    return { time: this.time, mode: this.cfg.mode, clock: this.clock, limit: this.limit, teamScore: [this.teamScore[0], this.teamScore[1]], phase: this.phase, phaseT: this.phaseT, round: this.round, attackTeam: this.attackTeam, wins: this.wins, frozen: this.frozen,
       bomb: { planted: b.planted, p: v3(b.pos), timer: b.timer, progress: b.progress, action: b.action, by: b.by ? b.by.id : -1 }, actors, ended: this.ended };
   }
 }
