@@ -22,7 +22,7 @@ export type ClientMsg =
   | { t: 'in'; e: number; p: V3; yaw: number; pitch: number; cr: number; ln: number; sp: number; w: string; l: boolean }
   | { t: 'shoot'; o: V3; dirs: V3[]; w: string; m: V3; sup: boolean }
   | { t: 'melee'; o: V3; d: V3 }
-  | { t: 'act'; a: 'plant' | 'defuse' }
+  | { t: 'act'; a: 'plant' | 'defuse' | 'barricade' }
   | { t: 'door' }
   | { t: 'nade'; kind: NadeKind; o: V3; d: V3 }
   | { t: 'mark'; p: V3; kind: string }

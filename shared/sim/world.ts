@@ -115,6 +115,7 @@ export class SimWorld {
     const k = this.brks[i]; if (!k || !k.alive) return; k.hp -= dmg; if (k.hp <= 0) { k.hp = 0; k.alive = false; }
     this.emit({ t: 'brk', i, hp: k.hp, p: at ? [at.x, at.y, at.z] : null });
   }
+  repairBreakable(i: number) { const k = this.brks[i]; if (!k || k.alive) return; k.hp = k.max; k.alive = true; this.emit({ t: 'brk', i, hp: k.hp, p: null }); }
   /** Explosion: destroys barricades and blows doors open nearby. */
   blast(p: THREE.Vector3, radius: number) {
     for (let i = 0; i < this.brks.length; i++) { const k = this.brks[i]; if (k.alive && k.pos.distanceTo(p) < radius + Math.max(k.half.x, k.half.z)) this.damageBreakable(i, 9999, null); }

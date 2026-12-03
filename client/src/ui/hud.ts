@@ -126,8 +126,8 @@ export class Hud {
   }
   static tableHtml(rows: { name: string; team: number; k: number; d: number; score: number; me: boolean; alive?: boolean }[], ffa: boolean) {
     const pg = rows.some((r) => (r as any).ping != null);
-    const row = (r: (typeof rows)[0]) => `<tr class="${r.me ? 'me' : ''}${r.alive === false ? ' dead' : ''}"><td>${r.name}</td><td>${r.k}</td><td>${r.d}</td><td>${r.score}</td>${pg ? `<td>${(r as any).ping < 0 ? 'BOT' : (r as any).ping + ' ms'}</td>` : ''}</tr>`;
-    const head = `<tr><th>OPERATOR</th><th>K</th><th>D</th><th>SCORE</th>${pg ? '<th>PING</th>' : ''}</tr>`;
+    const row = (r: (typeof rows)[0]) => `<tr class="${r.me ? 'me' : ''}${r.alive === false ? ' dead' : ''}"><td>${r.name}</td><td>${r.k}</td><td>${r.d}</td><td>${(r as any).a ?? 0}</td><td>${r.score}</td>${pg ? `<td>${(r as any).ping < 0 ? 'BOT' : (r as any).ping + ' ms'}</td>` : ''}</tr>`;
+    const head = `<tr><th>OPERATOR</th><th>K</th><th>D</th><th>A</th><th>SCORE</th>${pg ? '<th>PING</th>' : ''}</tr>`;
     if (ffa) return `<table class="sbt">${head}${rows.map(row).join('')}</table>`;
     return [0, 1].map((t) => `<table class="sbt t${t}"><caption>${t ? 'ORANGE' : 'BLUE'}</caption>${head}${rows.filter((r) => r.team === t).map(row).join('')}</table>`).join('');
   }

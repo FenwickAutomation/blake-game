@@ -35,7 +35,7 @@ export class Game {
   onMatchEnd: (r: ResultView, sum: MatchSummary) => void = () => {};
   /** Called when the player sends a chat message (online only). */
   onChat: (text: string) => void = () => {};
-  private multi = 0; private lastKillT = -99; private clutch = false; private beatT = 0; private lastTick = -1; private chatOpen = false;
+  private buildT = 0; private multi = 0; private lastKillT = -99; private clutch = false; private beatT = 0; private lastTick = -1; private chatOpen = false;
   private endShown = false; private killerId = -1; private deathEye = new THREE.Vector3(); private deathT = 0; private wasDead = false;
   private queue: Ev[] = []; private gadget: NadeKind = 'frag'; private throwT = 0;
   private nades = new Map<number, { mesh: THREE.Mesh; vel: THREE.Vector3 }>(); private bombMesh: THREE.Group | null = null;
@@ -169,7 +169,7 @@ export class Game {
       case 'beep': audio.beep(V(e.p)); break;
       case 'glass': { const g = this.level.data.glass[e.i]; if (g) { fx.glassBreak(g.pos, V(e.n), g.w, g.h); audio.glass(g.pos); } break; }
       case 'door': { const d = this.level.doors[e.i]; if (d) audio.door(d.hinge, e.kick, e.open < 0); if (d && e.open < 0) for (let i = 0; i < 4; i++) fx.impact(_v.copy(d.hinge).setY(d.hinge.y + 0.4 + i * 0.4).clone(), new THREE.Vector3(0, 0.3, 1), 'wood', false, false); break; }
-      case 'brk': { const k = this.level.brks[e.i]; if (!k) break; if (e.hp <= 0) { audio.crash(k.pos); for (let i = 0; i < 10; i++) fx.impact(new THREE.Vector3(k.pos.x + (Math.random() - 0.5) * k.half.x * 2, k.pos.y + (Math.random() - 0.5) * k.half.y * 2, k.pos.z + (Math.random() - 0.5) * k.half.z * 2), new THREE.Vector3(Math.random() - 0.5, 0.4, Math.random() - 0.5).normalize(), 'wood', false, false); } break; }
+      case 'brk': { const k = this.level.brks[e.i]; if (!k) break; if (e.hp > 0 && e.p === null) { audio.door(k.pos, true, false); break; } if (e.hp <= 0) { audio.crash(k.pos); for (let i = 0; i < 10; i++) fx.impact(new THREE.Vector3(k.pos.x + (Math.random() - 0.5) * k.half.x * 2, k.pos.y + (Math.random() - 0.5) * k.half.y * 2, k.pos.z + (Math.random() - 0.5) * k.half.z * 2), new THREE.Vector3(Math.random() - 0.5, 0.4, Math.random() - 0.5).normalize(), 'wood', false, false); } break; }
       case 'nade': {
         let n = this.nades.get(e.id);
         if (!n) { const mesh = new THREE.Mesh(e.kind === 'breach' ? new THREE.BoxGeometry(0.16, 0.05, 0.11) : new THREE.CylinderGeometry(0.03, 0.03, e.kind === 'frag' ? 0.09 : 0.12, 10), new THREE.MeshStandardMaterial({ color: e.kind === 'frag' ? 0x39422f : e.kind === 'breach' ? 0x2a2620 : 0x5d6066, roughness: 0.6, metalness: 0.4 })); mesh.castShadow = true; this.gfx.scene.add(mesh); n = { mesh, vel: new THREE.Vector3() }; this.nades.set(e.id, n); }
@@ -230,17 +230,20 @@ export class Game {
     if (dead || frozen) active = false;
     const lookOnly = frozen && !dead && this.input.locked; // during the countdown you can still look around
     const act = s && me && active ? actionFor(s.state, me, this.level.data.sites) : null, doorNear = active ? this.level.doorNear(p.pos) : -1;
+    let brkNear = -1; if (active && doorNear < 0) { let bd = 2.1; this.level.brks.forEach((k, i) => { if (k.alive) return; const d = Math.hypot(k.pos.x - p.pos.x, k.pos.z - p.pos.z); if (d < bd && d > 0.8 && Math.abs(k.pos.y - p.pos.y) < 2.2) { bd = d; brkNear = i; } }); }
     if (active) {
       if (this.input.hit('primary')) this.switchTo(0); else if (this.input.hit('secondary')) this.switchTo(1);
       else if (this.input.hit('swap') || this.input.keyHit(settings.binds.swap === 'WheelDown' ? 'WheelUp' : '')) this.switchTo(1 - this.cur);
       p.update(dt, this.input, this.level, this.audio);
       if (act && this.input.held('interact')) s!.interact(act);
       else if (!act && doorNear >= 0 && this.input.hit('interact')) { if (s) s.useDoor(); else this.level.useDoor(doorNear, p.pos); }
+      else if (!act && doorNear < 0 && brkNear >= 0 && this.input.held('interact')) { this.buildT += dt; if (this.buildT >= 1.4) { this.buildT = -1.2; if (s) s.barricade(); else this.level.repairBreakable(brkNear); } }
+      else if (this.buildT > 0 || !this.input.held('interact')) this.buildT = 0;
       this.gadgets(dt, s);
       if (s && this.input.hit('ping')) this.doPing(s);
     } else if (lookOnly) p.lookOnly(this.input);
     if (this.pending >= 0 && this.weapon.raise <= 0) { this.weapon.setVisible(false); this.cur = this.pending; this.pending = -1; this.weapon.draw(); }
-    const w = this.weapon; w.blockLight = !!act || doorNear >= 0;
+    const w = this.weapon; w.blockLight = !!act || doorNear >= 0 || brkNear >= 0;
     w.update(dt, this.input, p, active && !(act && this.input.held('interact')) && this.throwT <= 0);
     if (!dead) p.applyCamera(cam, time); else this.deathCam(dt);
     // the room you are in lights your weapon, adapts your eyes and changes how things sound
@@ -275,14 +278,14 @@ export class Game {
     }
     const g = s?.gadgets() ?? {};
     const lowAmmo = !dead && !w.reloading && w.reserve > 0 && w.ammo <= Math.max(1, Math.floor(w.def.mag * 0.2));
-    const prompt = act ? `HOLD <kbd>${keyName(settings.binds.interact)}</kbd> TO ${act === 'plant' ? 'PLANT BOMB' : 'DEFUSE'}` : doorNear >= 0 ? `<kbd>${keyName(settings.binds.interact)}</kbd> ${this.level.doors[doorNear].target ? 'CLOSE' : 'OPEN'} DOOR` : p.canVault && !p.vaulting && !dead ? `<kbd>${keyName(settings.binds.jump)}</kbd> VAULT` : lowAmmo ? `<kbd>${keyName(settings.binds.reload)}</kbd> RELOAD` : !dead && w.ammo === 0 && w.reserve === 0 ? 'NO AMMO · SWAP WEAPON' : '';
+    const prompt = act ? `HOLD <kbd>${keyName(settings.binds.interact)}</kbd> TO ${act === 'plant' ? 'PLANT BOMB' : 'DEFUSE'}` : doorNear >= 0 ? `<kbd>${keyName(settings.binds.interact)}</kbd> ${this.level.doors[doorNear].target ? 'CLOSE' : 'OPEN'} DOOR` : brkNear >= 0 ? (this.buildT > 0 ? `BARRICADING… ${Math.round(Math.min(1, this.buildT / 1.4) * 100)}%` : `HOLD <kbd>${keyName(settings.binds.interact)}</kbd> TO BARRICADE`) : p.canVault && !p.vaulting && !dead ? `<kbd>${keyName(settings.binds.jump)}</kbd> VAULT` : lowAmmo ? `<kbd>${keyName(settings.binds.reload)}</kbd> RELOAD` : !dead && w.ammo === 0 && w.reserve === 0 ? 'NO AMMO · SWAP WEAPON' : '';
     this.hud.update(dt, {
       slots: this.weapons.map((x) => ({ id: x.def.id, name: x.def.name, ammo: x.ammo, reserve: x.reserve, mag: x.def.mag })), active: this.pending >= 0 ? this.pending : this.cur,
       fireMode: w.fireMode, tags, health: s && me ? me.hp : p.health, armour: s && me ? me.armour : p.armour, maxArmour: s && me ? OPERATORS[me.op]?.armour ?? 100 : 100, spread: w.currentSpread + p.moveAmount * 1.2, ads: p.adsAmount, reloading: w.reloading, yaw: p.yaw,
       courseTime: this.course.time, courseRunning: this.course.running, targetsDown: down, targetsTotal: total, lean: p.lean, crouch: p.crouch, sprint: p.sprinting, fov: cam.fov,
       best: store.get<number>('best:compound', 0), prompt, shots: this.shots, hits: this.hits, headshots: this.headshots, scoreboard: sb, dead,
       gadget: s ? { name: NADE_NAMES[this.gadget], count: g[this.gadget] ?? 0, key: keyName(settings.binds.grenade) } : null,
-      match: mh && s ? { ...mh, rows: sb ? s.state.actors.map((a) => ({ name: a.name, team: isFfa(s.state) ? (a.id === s.myId ? 0 : 1) : a.team, k: a.k, d: a.d, score: a.score, me: a.id === s.myId, alive: a.alive, ping: a.bot ? -1 : a.ping })).sort((a, b) => b.score - a.score) : [], ffa: isFfa(s.state) } : null,
+      match: mh && s ? { ...mh, rows: sb ? s.state.actors.map((a) => ({ name: a.name, team: isFfa(s.state) ? (a.id === s.myId ? 0 : 1) : a.team, k: a.k, d: a.d, a: a.a, score: a.score, me: a.id === s.myId, alive: a.alive, ping: a.bot ? -1 : a.ping })).sort((a, b) => b.score - a.score) : [], ffa: isFfa(s.state) } : null,
     }, cam.position);
   }
   private openChat() {

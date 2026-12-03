@@ -40,7 +40,7 @@ export function bannerText(e: Extract<Ev, { t: 'banner' }>, s: MatchState, me: A
 }
 export function resultFor(s: MatchState, me: ActorState) {
   const r = s.ended!; const ffa = isFfa(s), win = ffa ? r.ffaWinner === me.id : r.winTeam === me.team, draw = !ffa && r.winTeam < 0;
-  return { title: draw ? 'DRAW' : win ? 'VICTORY' : 'DEFEAT', win, sub: r.sub, mvp: r.mvp, rows: r.rows.map((x) => ({ name: x.name, team: ffa ? (x.id === me.id ? 0 : 1) : x.team, k: x.k, d: x.d, score: x.score, me: x.id === me.id })) };
+  return { title: draw ? 'DRAW' : win ? 'VICTORY' : 'DEFEAT', win, sub: r.sub, mvp: r.mvp, rows: r.rows.map((x) => ({ name: x.name, team: ffa ? (x.id === me.id ? 0 : 1) : x.team, k: x.k, d: x.d, a: x.a, score: x.score, me: x.id === me.id })) };
 }
 export type ResultView = ReturnType<typeof resultFor>;
 export { TEAM_NAMES };

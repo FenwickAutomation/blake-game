@@ -26,12 +26,12 @@ export type Ev =
 export interface ActorState {
   id: number; name: string; team: number; bot: boolean; alive: boolean; op: string; weapon: string;
   x: number; y: number; z: number; yaw: number; pitch: number; crouch: number; lean: number; speed: number; alert: number;
-  hp: number; armour: number; k: number; d: number; score: number; ping: number; light: boolean; prot: boolean;
+  hp: number; armour: number; k: number; d: number; a: number; score: number; ping: number; light: boolean; prot: boolean;
 }
 export interface BombState { planted: boolean; p: V3; timer: number; progress: number; action: '' | 'plant' | 'defuse'; by: number }
 export interface MatchState {
   time: number; mode: string; clock: number; limit: number; teamScore: [number, number]; phase: 'prep' | 'live' | 'planted' | 'over'; phaseT: number;
   round: number; attackTeam: number; wins: number; frozen: boolean; bomb: BombState; actors: ActorState[]; ended: MatchResult | null;
 }
-export interface MatchResult { title: string; sub: string; winTeam: number; ffaWinner: number; rows: { id: number; name: string; team: number; k: number; d: number; score: number }[]; mvp: string }
+export interface MatchResult { title: string; sub: string; winTeam: number; ffaWinner: number; rows: { id: number; name: string; team: number; k: number; d: number; a: number; score: number }[]; mvp: string }
 export const v3 = (v: { x: number; y: number; z: number }): V3 => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];

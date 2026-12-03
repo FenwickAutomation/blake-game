@@ -11,7 +11,7 @@ export interface MatchConfig { mode: ModeId; difficulty: Difficulty; teamSize: n
 export interface Combatant {
   id: number; name: string; team: number; isBot: boolean; op: OperatorDef;
   alive: boolean; pos: THREE.Vector3; health: number; armour: number; yaw: number; pitch: number; lean: number;
-  kills: number; deaths: number; score: number; headshots: number; damage: number;
+  kills: number; deaths: number; assists: number; score: number; headshots: number; damage: number;
   weaponId: string; crouch: number; speed: number; lightOn: boolean; respawnT: number; ping: number;
   gadgets: Partial<Record<NadeKind, number>>; blindUntil: number; lastHurt: number;
   eye(out: THREE.Vector3): THREE.Vector3; chest(out: THREE.Vector3): THREE.Vector3;

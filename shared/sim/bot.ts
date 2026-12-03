@@ -20,7 +20,7 @@ const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 const LOADOUTS: Record<Personality, string[]> = { rusher: ['smg', 'smg', 'shotgun', 'ar'], anchor: ['ar', 'ar', 'lmg'], sniper: ['dmr', 'dmr', 'sniper'] };
 
 export class Bot implements Combatant {
-  alive = true; pos = new THREE.Vector3(); health = 100; armour = 100; kills = 0; deaths = 0; score = 0; headshots = 0; damage = 0;
+  alive = true; pos = new THREE.Vector3(); health = 100; armour = 100; kills = 0; deaths = 0; assists = 0; score = 0; headshots = 0; damage = 0;
   isBot = true; crouch = 0; speed = 0; lightOn = false; respawnT = 0; weaponId: string; ping = 0; gone = false;
   op: OperatorDef = OPERATORS.cinder; gadgets: Partial<Record<NadeKind, number>> = {}; blindUntil = 0; lastHurt = -99;
   def: WeaponDef; D: DifficultyDef;

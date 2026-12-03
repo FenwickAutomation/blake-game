@@ -109,7 +109,7 @@ export class Room {
         break;
       }
       case 'melee': if (match && h && h.alive && !match.frozen && vec(m.o) && vec(m.d)) { const o = V(m.o); if (o.distanceTo(c.body.eye) > 1.6) o.copy(c.body.eye); match.melee(h, o, V(m.d).normalize()); } break;
-      case 'act': if (match && h && (m.a === 'plant' || m.a === 'defuse')) match.interact(h, m.a); break;
+      case 'act': if (match && h && (m.a === 'plant' || m.a === 'defuse')) match.interact(h, m.a); else if (match && h && m.a === 'barricade') match.barricade(h); break;
       case 'door': if (match && h && h.alive && !match.frozen) match.useDoor(h); break;
       case 'nade': { const now = Date.now(); if (match && h && h.alive && vec(m.o) && vec(m.d) && now - c.lastNade > 500) { c.lastNade = now; const o = V(m.o); if (o.distanceTo(c.body.eye) > 1.6) o.copy(c.body.eye); match.throwNade(h, m.kind, o, V(m.d).normalize()); } break; }
       case 'mark': if (match && h && h.alive && vec(m.p)) match.ping(h, V(m.p), m.kind === 'enemy' ? 'enemy' : 'here'); break;

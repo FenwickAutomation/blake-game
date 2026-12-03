@@ -23,7 +23,7 @@ export interface HumanBody {
 }
 export interface HumanInit { body: HumanBody; name: string; atk?: string; def?: string; team?: number }
 export class Human implements Combatant {
-  isBot = false; kills = 0; deaths = 0; score = 0; headshots = 0; damage = 0; weaponId = 'ar'; lightOn = false; respawnT = 0; dead = false; ping = 0;
+  isBot = false; kills = 0; deaths = 0; assists = 0; score = 0; headshots = 0; damage = 0; weaponId = 'ar'; lightOn = false; respawnT = 0; dead = false; ping = 0;
   gadgets: Partial<Record<NadeKind, number>> = {}; blindUntil = 0; lastHurt = -99; op: OperatorDef = OPERATORS.cinder; left = false;
   constructor(public id: number, public name: string, public team: number, public body: HumanBody, public atk?: string, public def?: string) {}
   get alive() { return !this.dead && !this.left && this.body.health > 0; }
@@ -175,12 +175,24 @@ export class Match {
     let dead: boolean; victim.lastHurt = this.time;
     if (!victim.isBot) { const b = (victim as Human).body, before = b.health; b.takeDamage(amount, from); amount = before - b.health; dead = b.health <= 0; this.out.push({ t: 'dmg', id: victim.id, amt: amount, from: from ? v3(from) : null }); }
     else { const b = victim as Bot, before = b.health; dead = b.takeDamage(amount); amount = before - b.health; b.onDamaged(attacker, from, amount); this.out.push({ t: 'dmg', id: victim.id, amt: amount, from: null }); }
-    if (attacker && attacker !== victim) attacker.damage += amount;
+    if (attacker && attacker !== victim) { attacker.damage += amount; let m = this.dealt.get(victim.id); if (!m) this.dealt.set(victim.id, m = new Map()); const r = m.get(attacker.id); if (r && this.time - r.t < 12) { r.amt += amount; r.t = this.time; } else m.set(attacker.id, { amt: amount, t: this.time }); }
     if (dead) this.kill(victim, attacker, head, from, weaponId);
     return dead;
   }
+  private dealt = new Map<number, Map<number, { amt: number; t: number }>>(); private lastBuild = new Map<number, number>();
+  /** Put a smashed barricade back up (like barricading a doorway). */
+  barricade(c: Combatant) {
+    if (!c.alive || this.frozen || this.time - (this.lastBuild.get(c.id) ?? -9) < 2.5) return false;
+    const w = this.world; let best = -1, bd = 2.3;
+    for (let i = 0; i < w.brks.length; i++) { const k = w.brks[i]; if (k.alive) continue; const d = Math.hypot(k.pos.x - c.pos.x, k.pos.z - c.pos.z); if (d < bd && Math.abs(k.pos.y - c.pos.y) < 2.2) { bd = d; best = i; } }
+    if (best < 0) return false; const k = w.brks[best];
+    for (const o of this.all) if (o.alive && Math.hypot(o.pos.x - k.pos.x, o.pos.z - k.pos.z) < 0.75 && Math.abs(o.pos.y - k.pos.y) < 2.2) return false; // someone is standing in the way
+    this.lastBuild.set(c.id, this.time); w.repairBreakable(best); c.score += 10; this.sound(k.pos, 14, c); return true;
+  }
   private kill(victim: Combatant, attacker: Combatant | null, head: boolean, from: THREE.Vector3 | null, weaponId: string) {
     victim.deaths++;
+    // anyone else who did real damage shortly before gets an assist
+    const m = this.dealt.get(victim.id); if (m) { for (const [id, r] of m) { const o = this.byIdMap.get(id); if (o && o !== attacker && o !== victim && r.amt >= 20 && this.time - r.t < 12 && this.enemies(o, victim)) { o.assists++; o.score += 50; } } this.dealt.delete(victim.id); }
     if (attacker && attacker !== victim) { attacker.kills++; attacker.score += 100 + (head ? 25 : 0); if (head) attacker.headshots++; if (this.cfg.mode === 'tdm') this.teamScore[attacker.team]++; }
     const imp = from ? _a.copy(victim.pos).sub(from) : _a.set(0, 0, 1);
     this.out.push({ t: 'kill', a: attacker ? attacker.id : -1, v: victim.id, w: weaponId, head, imp: v3(imp) });
@@ -351,13 +363,13 @@ export class Match {
     const ffa = this.ffa(), sorted = [...this.all].sort((a, b) => b.score - a.score || b.kills - a.kills);
     const winTeam = ffa ? -1 : this.teamScore[0] === this.teamScore[1] ? -1 : this.teamScore[0] > this.teamScore[1] ? 0 : 1;
     this.ended = { title: '', winTeam, ffaWinner: ffa && sorted[0] ? sorted[0].id : -1, sub: ffa ? `${sorted[0]?.name ?? ''} WINS WITH ${sorted[0]?.kills ?? 0} KILLS` : `${TEAM_NAMES[0]} ${this.teamScore[0]}  —  ${this.teamScore[1]} ${TEAM_NAMES[1]}`,
-      rows: sorted.map((c) => ({ id: c.id, name: c.name, team: c.team, k: c.kills, d: c.deaths, score: c.score })), mvp: sorted[0]?.name ?? '' };
+      rows: sorted.map((c) => ({ id: c.id, name: c.name, team: c.team, k: c.kills, d: c.deaths, a: c.assists, score: c.score })), mvp: sorted[0]?.name ?? '' };
   }
   /** Everything a screen needs to draw the match right now. */
   state(): MatchState {
     const b = this.bomb, actors: ActorState[] = [];
     for (const c of this.all) actors.push({ id: c.id, name: c.name, team: c.team, bot: c.isBot, alive: c.alive, op: c.op.id, weapon: c.weaponId, x: c.pos.x, y: c.pos.y, z: c.pos.z, yaw: c.yaw, pitch: c.pitch, crouch: c.crouch, lean: c.lean, speed: c.speed,
-      alert: c.isBot ? (c as Bot).alert : 1, hp: c.health, armour: c.armour, k: c.kills, d: c.deaths, score: c.score, ping: c.ping, light: c.lightOn, prot: this.isProtected(c) });
+      alert: c.isBot ? (c as Bot).alert : 1, hp: c.health, armour: c.armour, k: c.kills, d: c.deaths, a: c.assists, score: c.score, ping: c.ping, light: c.lightOn, prot: this.isProtected(c) });
     return { time: this.time, mode: this.cfg.mode, clock: this.clock, limit: this.limit, teamScore: [this.teamScore[0], this.teamScore[1]], phase: this.phase, phaseT: this.phaseT, round: this.round, attackTeam: this.attackTeam, wins: this.wins, frozen: this.frozen,
       bomb: { planted: b.planted, p: v3(b.pos), timer: b.timer, progress: b.progress, action: b.action, by: b.by ? b.by.id : -1 }, actors, ended: this.ended };
   }

@@ -33,7 +33,7 @@ Open the live Railway link in Chrome or Edge on a computer with a mouse and keyb
 - **Progression**: earn XP, level up, and unlock weapon finishes, laser colours and uniforms. A stats screen tracks kills, K/D, accuracy, headshots, wins and your favourite weapon.
 - Full settings (graphics, sound, rebindable keys, crosshair, colour-blind options).
 
-Extra keys: `1` / `2` or mouse wheel swap weapons, `G` throw gadget, `3` next gadget, `F` doors / plant / defuse, `V` melee (kicks doors), middle mouse to ping, `Enter` to chat online, `T` inspect, `L` laser, `Tab` scoreboard.
+Extra keys: `1` / `2` or mouse wheel swap weapons, `G` throw gadget, `3` next gadget, `F` doors / plant / defuse (hold `F` at a smashed barricade to rebuild it), `V` melee (kicks doors), middle mouse to ping, `Enter` to chat online, `T` inspect, `L` laser, `Tab` scoreboard.
 
 ### Testing multiplayer on your own
 
