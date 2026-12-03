@@ -1,11 +1,17 @@
-// Builds a level from simple instructions (boxes, walls with openings, stairs, props)
-// and produces: merged render meshes, one fast collision mesh (BVH), and gameplay markers.
+// Builds a level from simple instructions (boxes, walls with openings, stairs, props, doors)
+// and produces: geometry to draw, one fast collision mesh (BVH), and gameplay markers.
+// Runs in the browser and on the server, so both agree exactly on where the walls are.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { MeshBVH } from 'three-mesh-bvh';
-import type { Assets } from '../core/assets';
-import { MATS, SURFACES, getMaterial, type MatDef, type MatName } from './materials';
-import type { Surface } from '../core/audio';
+import { MATS, SURFACES, type MatDef, type MatName, type Surface } from './mats';
+import BOUNDS from '../modelBounds.json';
+
+/** What the builder needs from the game to make things visible. On the server there is none, and only collision is built. */
+export interface BuilderHost { model(name: string): THREE.Object3D }
+export interface DoorSpot { hinge: THREE.Vector3; width: number; height: number; rotY: number; swing: number }
+export interface BreakSpot { pos: THREE.Vector3; size: THREE.Vector3; rotY: number; hp: number; mat: MatName }
+export interface VisualBatch { mat: MatName; geo: THREE.BufferGeometry; shadow: boolean }
 
 export interface Opening { at: number; width: number; bottom?: number; top?: number }
 export interface BoxOpts { collide?: boolean; visual?: boolean; rotY?: number; shadow?: boolean; surf?: Surface; rot?: THREE.Euler }
@@ -18,6 +24,7 @@ export interface LevelData {
   /** Spawn points: team 0 (blue / attackers), team 1 (orange / defenders in the open), def (defenders inside for bomb mode), ffa (anywhere). */
   spawns: { t0: THREE.Vector3[]; t1: THREE.Vector3[]; def: THREE.Vector3[]; ffa: THREE.Vector3[] }; sites: Site[];
   glass: GlassSpot[]; lights: LightSpot[]; shafts: ShaftSpot[]; statics: THREE.Mesh[]; props: THREE.Object3D[];
+  doors: DoorSpot[]; breakables: BreakSpot[]; visuals: VisualBatch[]; decor: (() => THREE.Object3D)[];
   group: THREE.Group;
   collider: THREE.Mesh; bvh: MeshBVH; surfAttr: Uint8Array;
   targets: TargetSpot[];
@@ -43,13 +50,15 @@ export class LevelBuilder {
   /** Extra vertices on big surfaces so baked light can vary smoothly across them. */
   tess = 0.9;
 
-  constructor(private assets: Assets) {}
+  doors: DoorSpot[] = []; breakables: BreakSpot[] = []; private decorFns: (() => THREE.Object3D)[] = [];
+  constructor(private host: BuilderHost | null) {}
+  get headless() { return !this.host; }
 
   /** Axis-aligned (optionally Y-rotated) box given by centre + size. UVs follow world size so textures never stretch. */
   box(mat: MatName, cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, o: BoxOpts = {}) {
     const rot = o.rotY ?? 0;
     if (o.rot) _m.compose(_p.set(cx, cy, cz), _q.setFromEuler(o.rot), _s); else _m.compose(_p.set(cx, cy, cz), _q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot), _s);
-    if (o.visual !== false) {
+    if (o.visual !== false && this.host) {
       const seg = (v: number) => (v > 1.2 ? Math.min(28, Math.ceil(v / this.tess)) : 1);
       const g = new THREE.BoxGeometry(sx, sy, sz, seg(sx), seg(sy), seg(sz));
       const scale = (MATS[mat] as MatDef).scale;
@@ -133,34 +142,25 @@ export class LevelBuilder {
     this.col.push(g);
   }
 
-  /** Place a loaded 3D model. Collision is a box fitted to the model (or none). */
+  /** Place a 3D model. Collision is a box fitted to the model's known size (or none). */
   prop(name: string, x: number, y: number, z: number, rotY = 0, o: { scale?: number; collide?: boolean; surf?: Surface; rot?: THREE.Euler } = {}) {
-    const obj = this.assets.model(name).clone(true);
+    const obj = this.host ? this.host.model(name).clone(true) : new THREE.Object3D();
     const s = o.scale ?? 1;
     obj.position.set(x, y, z); obj.scale.setScalar(s);
     if (o.rot) obj.rotation.copy(o.rot); else obj.rotation.y = rotY;
     obj.updateMatrixWorld(true);
-    this.group.add(obj); this.props.push(obj);
-    if (o.collide !== false) {
-      // Fit the collision box in the prop's own space so rotation is respected.
-      const inv = new THREE.Matrix4().copy(obj.matrixWorld).invert();
-      const bb = new THREE.Box3();
-      obj.traverse((c) => {
-        const mesh = c as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.geometry.computeBoundingBox();
-        const b = mesh.geometry.boundingBox!.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld));
-        bb.union(b);
-      });
-      const size = bb.getSize(new THREE.Vector3()), c = bb.getCenter(new THREE.Vector3());
-      const m = new THREE.Matrix4().multiplyMatrices(obj.matrixWorld, new THREE.Matrix4().makeTranslation(c.x, c.y, c.z));
-      this.collideBox(o.surf ?? 'wood', m, size.x, size.y, size.z);
+    if (this.host) { this.group.add(obj); this.props.push(obj); }
+    const bb = (BOUNDS as unknown as Record<string, number[]>)[name];
+    if (o.collide !== false && bb) {
+      const m = new THREE.Matrix4().multiplyMatrices(obj.matrixWorld, new THREE.Matrix4().makeTranslation((bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2));
+      // collideBox takes sizes in the prop's own space; the matrix carries rotation and scale
+      this.collideBox(o.surf ?? 'wood', m, bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]);
     }
     return obj;
   }
   /** Any custom shape (e.g. gable ends). UVs must already be set. */
   geom(mat: MatName, g: THREE.BufferGeometry, collide = true) {
-    const vis = g.index ? g.toNonIndexed() : g; if (!this.visual.has(mat)) this.visual.set(mat, []); this.visual.get(mat)!.push(vis);
+    const vis = g.index ? g.toNonIndexed() : g; if (this.host) { if (!this.visual.has(mat)) this.visual.set(mat, []); this.visual.get(mat)!.push(vis); }
     if (collide) { const c = vis.clone(); c.deleteAttribute('uv'); c.deleteAttribute('normal'); this.tagSurf(c, (MATS[mat] as MatDef).surf); this.col.push(c); }
   }
   /** Breakable window pane. rotY 0 = pane faces along Z (wall runs along X). */
@@ -170,20 +170,17 @@ export class LevelBuilder {
   /** Opening that sunlight can pour through (for visible light shafts). `normal` points outdoors. */
   shaft(x: number, y: number, z: number, w: number, h: number, nx: number, nz: number) { this.shafts.push({ pos: new THREE.Vector3(x, y, z), w, h, normal: new THREE.Vector3(nx, 0, nz) }); }
   target(x: number, y: number, z: number, rotY: number, group = 'course') { this.targets.push({ pos: new THREE.Vector3(x, y, z), rotY, group }); }
-  add(o: THREE.Object3D) { this.group.add(o); }
-  assetsMat(name: MatName) { return getMaterial(this.assets, name); }
+  /** Something purely decorative, only created where the game is actually drawn. */
+  decor(fn: () => THREE.Object3D) { if (this.host) this.decorFns.push(fn); }
+  /** A door that can be opened, closed and kicked. The leaf runs from the hinge along rotY; swing = +1 / -1 picks which way it opens. */
+  door(hx: number, y: number, hz: number, rotY: number, swing = 1, width = 0.9, height = 2.04) { this.doors.push({ hinge: new THREE.Vector3(hx, y, hz), width, height, rotY, swing }); }
+  /** Something that can be shot, bashed or blown apart (barricades, thin partition walls). */
+  breakable(mat: MatName, cx: number, cy: number, cz: number, sx: number, sy: number, sz: number, rotY = 0, hp = 220) { this.breakables.push({ pos: new THREE.Vector3(cx, cy, cz), size: new THREE.Vector3(sx, sy, sz), rotY, hp, mat }); }
 
   build(): LevelData {
-    const statics: THREE.Mesh[] = [];
+    const visuals: VisualBatch[] = [];
     const mk = (map: Map<MatName, THREE.BufferGeometry[]>, shadow: boolean) => {
-      for (const [name, geos] of map) {
-        const merged = mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)), false)!;
-        geos.forEach((g) => g.dispose());
-        const mesh = new THREE.Mesh(merged, getMaterial(this.assets, name));
-        mesh.castShadow = shadow; mesh.receiveShadow = true; mesh.name = 'static:' + name;
-        mesh.matrixAutoUpdate = false;
-        this.group.add(mesh); statics.push(mesh);
-      }
+      for (const [name, geos] of map) { const merged = mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)), false)!; geos.forEach((g) => g.dispose()); visuals.push({ mat: name, geo: merged, shadow }); }
     };
     mk(this.visual, true); mk(this.visualNoShadow, false);
     const colGeo = mergeGeometries(this.col, false)!;
@@ -199,7 +196,8 @@ export class LevelBuilder {
     colGeo.computeBoundingBox();
     return {
       group: this.group, collider, bvh, surfAttr: colGeo.attributes.surf.array as Uint8Array,
-      targets: this.targets, spawn: this.spawn, spawns: this.spawns, sites: this.sites, glass: this.glassSpots, lights: this.lights, shafts: this.shafts, statics, props: this.props, bounds: colGeo.boundingBox!.clone(),
+      targets: this.targets, spawn: this.spawn, spawns: this.spawns, sites: this.sites, glass: this.glassSpots, lights: this.lights, shafts: this.shafts, statics: [], props: this.props, bounds: colGeo.boundingBox!.clone(),
+      doors: this.doors, breakables: this.breakables, visuals, decor: this.decorFns,
     };
   }
 }

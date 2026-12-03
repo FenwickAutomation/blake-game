@@ -15,7 +15,7 @@ export interface WeaponDef {
   optics: OpticId[]; suppressor: boolean; grip: boolean;
 }
 export interface Attachments { optic: OpticId; suppressor: boolean; grip: boolean; laser: boolean }
-export interface Loadout { primary: string; secondary: string; att: Record<string, Attachments>; laserColor: LaserColor }
+export interface Loadout { primary: string; secondary: string; att: Record<string, Attachments>; laserColor: LaserColor; /** chosen attacker and defender operators */ atk: string; def: string; skin: string }
 
 export const OPTICS: Record<OpticId, { name: string; zoom: number }> = {
   iron: { name: 'Iron sights', zoom: 1.15 }, reddot: { name: 'Red dot', zoom: 1.3 }, holo: { name: 'Holographic', zoom: 1.3 },
@@ -74,7 +74,7 @@ export function defaultAttachments(w: WeaponDef): Attachments {
 export function defaultLoadout(): Loadout {
   const att: Record<string, Attachments> = {};
   for (const w of Object.values(WEAPONS)) att[w.id] = defaultAttachments(w);
-  return { primary: 'ar', secondary: 'pistol', att, laserColor: 'red' };
+  return { primary: 'ar', secondary: 'pistol', att, laserColor: 'red', atk: 'cinder', def: 'bulwark', skin: 'standard' };
 }
 /** Make sure a saved loadout only contains things that exist. */
 export function sanitizeLoadout(raw: Partial<Loadout> | null | undefined): Loadout {
@@ -82,6 +82,7 @@ export function sanitizeLoadout(raw: Partial<Loadout> | null | undefined): Loado
   if (raw.primary && WEAPONS[raw.primary]?.slot === 'primary') d.primary = raw.primary;
   if (raw.secondary && WEAPONS[raw.secondary]?.slot === 'secondary') d.secondary = raw.secondary;
   if (raw.laserColor && LASER_HEX[raw.laserColor]) d.laserColor = raw.laserColor;
+  if (typeof raw.atk === 'string') d.atk = raw.atk; if (typeof raw.def === 'string') d.def = raw.def; if (typeof raw.skin === 'string') d.skin = raw.skin;
   for (const w of Object.values(WEAPONS)) {
     const a = raw.att?.[w.id]; if (!a) continue;
     d.att[w.id] = { optic: w.optics.includes(a.optic) ? a.optic : d.att[w.id].optic, suppressor: !!a.suppressor && w.suppressor, grip: !!a.grip && w.grip, laser: !!a.laser };

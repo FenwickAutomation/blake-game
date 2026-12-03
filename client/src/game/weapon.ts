@@ -62,7 +62,9 @@ export class Weapon {
     this.rig.root.traverse((n) => { const m = n as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); });
   }
   setVisible(v: boolean) { this.holder.visible = v; if (!v) this.spot.intensity = 0; }
-  refill() { this.ammo = this.def.mag; this.reserve = this.def.reserve; this.reloading = false; this.cycleT = -1; }
+  refill(reserveMult = 1) { this.ammo = this.def.mag; this.reserve = Math.round(this.def.reserve * reserveMult); this.reloading = false; this.cycleT = -1; }
+  /** Small dip of the weapon (e.g. while the off hand throws something). */
+  bump() { this.kickVel -= 1.4; this.kickRotVel -= 2.2; }
   /** Start putting the weapon away. `raise` reaches 0 when it is fully lowered. */
   holster() { this.lowering = true; this.reloading = false; this.inspecting = 0; }
   draw() { this.lowering = false; this.raise = 0; this.setVisible(true); this.audio.reload('rustle'); this.cycleT = -1; this.meleeT = -1; }
@@ -244,7 +246,7 @@ export class Weapon {
     this.onShot({ origin, dirs, muzzle, suppressed: this.att.suppressor });
     // recoil
     const [up, right] = d.recoil[Math.min(this.shotIndex, d.recoil.length - 1)];
-    const stance = (player.crouch > 0.5 ? 0.8 : 1) * (this.ads > 0.5 ? 1 : 1.25) * (this.att.grip ? 0.8 : 1) * (this.att.suppressor ? 0.93 : 1);
+    const stance = (player.crouch > 0.5 ? 0.8 : 1) * (this.ads > 0.5 ? 1 : 1.25) * (this.att.grip ? 0.8 : 1) * (this.att.suppressor ? 0.93 : 1) * player.recoilMult;
     player.recoilPitch += up * DEG * stance * (0.9 + Math.random() * 0.2);
     player.recoilYaw += -right * DEG * stance + (Math.random() - 0.5) * 0.3 * DEG;
     const heavy = Math.min(3, up / 1.1);

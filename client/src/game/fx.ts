@@ -73,6 +73,7 @@ export class Fx {
   private laserDot: THREE.Sprite;
   private tracers: Tracer[] = [];
   private muzzleLight = new THREE.PointLight(0xffb060, 0, 14, 1.6); private muzzleT = 0;
+  private smokes: { pos: THREE.Vector3; until: number; acc: number }[] = []; private clock = 0;
 
   constructor(private scene: THREE.Scene, private audio: AudioEngine) {
     scene.add(this.dust.points, this.sparks.points, this.muzzleLight);
@@ -133,9 +134,13 @@ export class Fx {
     }
   }
   dispose() { for (const o of [this.dust.points, this.sparks.points, this.muzzleLight, this.decals, this.laserDot, ...this.casingMeshes, ...this.tracers.map((x) => x.mesh)]) this.scene.remove(o); }
-  explosion(point: THREE.Vector3) {
-    const rnd = (k: number) => (Math.random() - 0.5) * k; _v2.copy(point); _v2.y += 0.5;
-    for (let i = 0; i < 60; i++) { _v.set(rnd(9), Math.random() * 6, rnd(9)); this.dust.emit(_v2, _v, 1.2 + Math.random() * 1.6, 0.5 + Math.random() * 0.7, 0.16, 0.15, 0.14, 0.55, -0.4, 1.6, 1.2); }
+  /** A smoke grenade: keeps pouring thick smoke for a while. */
+  smoke(point: THREE.Vector3, seconds: number) { this.smokes.push({ pos: point.clone(), until: this.clock + seconds, acc: 0 }); }
+  clearSmoke() { this.smokes = []; }
+  flashBurst(point: THREE.Vector3) { for (let i = 0; i < 14; i++) { _v.set((Math.random() - 0.5) * 5, Math.random() * 4, (Math.random() - 0.5) * 5); this.sparks.emit(point, _v, 0.15 + Math.random() * 0.2, 0.5 + Math.random() * 0.6, 9, 9, 8, 0.9, 0, 4, 3); } this.muzzleLight.position.copy(point); this.muzzleLight.intensity = 900; this.muzzleLight.distance = 45; this.muzzleT = 0.12; }
+  explosion(point: THREE.Vector3, scale = 1) {
+    const rnd = (k: number) => (Math.random() - 0.5) * k * scale; _v2.copy(point); _v2.y += 0.5;
+    for (let i = 0; i < 60 * scale; i++) { _v.set(rnd(9), Math.random() * 6, rnd(9)); this.dust.emit(_v2, _v, 1.2 + Math.random() * 1.6, 0.5 + Math.random() * 0.7, 0.16, 0.15, 0.14, 0.55, -0.4, 1.6, 1.2); }
     for (let i = 0; i < 90; i++) { _v.set(rnd(26), Math.random() * 16, rnd(26)); this.sparks.emit(_v2, _v, 0.3 + Math.random() * 0.8, 0.03 + Math.random() * 0.05, 9, 4.5, 1.2, 1, 9.8, 1.2); }
     for (let i = 0; i < 24; i++) { _v.set(rnd(5), 1 + Math.random() * 3, rnd(5)); this.sparks.emit(_v2, _v, 0.25 + Math.random() * 0.25, 0.7 + Math.random() * 0.8, 6, 2.6, 0.6, 0.8, 0, 3, 2); }
     this.muzzleLight.position.copy(_v2); this.muzzleLight.intensity = 600; this.muzzleLight.distance = 40; this.muzzleT = 0.18;
@@ -157,6 +162,9 @@ export class Fx {
     this.casings.push({ kind: kind === 'rifle' ? 0 : kind === 'pistol' ? 1 : 2, p: pos.clone(), v: vel.clone(), rot: new THREE.Euler(Math.random() * 6, Math.random() * 6, Math.random() * 6), spin: new THREE.Vector3((Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30, (Math.random() - 0.5) * 30), life: 6, floor: h ? h.point.y : -100, surf: h ? h.surf : 'concrete', bounced: 0 });
   }
   update(dt: number) {
+    this.clock += dt;
+    for (const s of this.smokes) { s.acc += dt * 26; while (s.acc >= 1) { s.acc -= 1; const a = Math.random() * 6.28, r = Math.random() * 2.6; _v2.set(s.pos.x + Math.cos(a) * r, s.pos.y + 0.3 + Math.random() * 1.6, s.pos.z + Math.sin(a) * r); _v.set(Math.cos(a) * 0.5, 0.25 + Math.random() * 0.3, Math.sin(a) * 0.5); const g = 0.56 + Math.random() * 0.12; this.dust.emit(_v2, _v, 3.6 + Math.random() * 2, 1.5 + Math.random() * 1.2, g, g, g * 1.03, 0.62, -0.03, 0.5, 0.25); } }
+    if (this.smokes.length && this.smokes[0].until < this.clock) this.smokes.shift();
     this.dust.update(dt); this.sparks.update(dt);
     if (this.muzzleT > 0) { this.muzzleT -= dt; if (this.muzzleT <= 0) this.muzzleLight.intensity = 0; }
     for (const t of this.tracers) {

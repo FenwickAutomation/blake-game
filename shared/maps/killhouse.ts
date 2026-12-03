@@ -1,7 +1,7 @@
 // TRAINING COMPOUND - walled yard with a firing range, a plywood killhouse and a catwalk.
 import * as THREE from 'three';
-import type { LevelBuilder } from '../builder';
-import type { MatName } from '../materials';
+import type { LevelBuilder } from '../sim/builder';
+import type { MatName } from '../sim/mats';
 import type { MapDef } from './index';
 
 function sign(text: string, w: number, h: number, bg = '#1d2126', fg = '#f2efe6', stripe = '#ffb238') {
@@ -51,9 +51,9 @@ export function buildKillhouse(b: LevelBuilder) {
   b.box('corrugated', -16.2, 3.14, 10.6, 10.9, 0.06, 5.4);
   // lane distance markers
   const laneSigns: [string, number][] = [['10 M', -1.4], ['20 M', -8], ['25 M', -13.5]];
-  for (const [txt, z] of laneSigns) { const s = sign(txt, 0.9, 0.36); s.position.set(-10.76, 0.8, z); s.rotation.y = -Math.PI / 2; b.add(s); }
+  for (const [txt, z] of laneSigns) b.decor(() => { const s = sign(txt, 0.9, 0.36); s.position.set(-10.76, 0.8, z); s.rotation.y = -Math.PI / 2; return s; });
   for (const x of [-19.5, -16.2, -12.9]) { b.target(x, 0, -1.4, 0, 'range'); b.target(x + 0.9, 0, -8, 0, 'range'); b.target(x - 0.6, 0, -13.5, 0, 'range'); }
-  { const s = sign('FIRING RANGE', 3.2, 0.6); s.position.set(-16.2, 3.6, 8.22); b.add(s); }
+  b.decor(() => { const s = sign('FIRING RANGE', 3.2, 0.6); s.position.set(-16.2, 3.6, 8.22); return s; });
 
   // ---- killhouse ----------------------------------------------------------
   const X0 = -6, X1 = 14, Z0 = -12, Z1 = 6;
@@ -94,10 +94,10 @@ export function buildKillhouse(b: LevelBuilder) {
   b.target(4.2, 0, -11, Math.PI * 0.9); b.target(12.6, 0, -10.4, Math.PI * 1.25); b.target(8, 0, -6.2, Math.PI);
   b.target(12.8, 0, 4.8, Math.PI * 1.3); b.target(9.4, 0, 0.4, Math.PI * 0.9); b.target(6.6, 0, -2.6, Math.PI * 0.6); b.target(3.3, 0, 5, Math.PI * 1.1);
   // signs
-  { const s = sign('KILLHOUSE · ENTRY', 2.4, 0.5); s.position.set(-2, 2.48, Z1 + 0.075); b.add(s); }
-  { const s = sign('EXIT', 1.1, 0.4, '#1e3a2a'); s.position.set(X1 + 0.075, 2.4, 0); s.rotation.y = Math.PI / 2; b.add(s); }
+  b.decor(() => { const s = sign('KILLHOUSE · ENTRY', 2.4, 0.5); s.position.set(-2, 2.48, Z1 + 0.075); return s; });
+  b.decor(() => { const s = sign('EXIT', 1.1, 0.4, '#1e3a2a'); s.position.set(X1 + 0.075, 2.4, 0); s.rotation.y = Math.PI / 2; return s; });
   const rooms: [string, number, number, number][] = [['A1', -5.93, -0.5, Math.PI / 2], ['A2', -5.93, -10.5, Math.PI / 2], ['B1', 13.93, 4, -Math.PI / 2], ['B2', 13.93, -10, -Math.PI / 2]];
-  for (const [t, x, z, r] of rooms) { const s = sign(t, 0.6, 0.4); s.position.set(x, 2.3, z); s.rotation.y = r; b.add(s); }
+  for (const [t, x, z, r] of rooms) b.decor(() => { const s = sign(t, 0.6, 0.4); s.position.set(x, 2.3, z); s.rotation.y = r; return s; });
 
   // ---- catwalk over the centre wall --------------------------------------
   const CY = 3.25;
@@ -109,10 +109,7 @@ export function buildKillhouse(b: LevelBuilder) {
     for (const z of [-3.5, 6.3]) b.box('steelDark', x, CY / 2, z, 0.12, CY, 0.12);
     // stair stringers + handrail
     const g = new THREE.Vector3(x, 0, 11.6), len = Math.hypot(CY, 5.5), ang = Math.atan2(CY, 5.5);
-    for (const [off, th] of [[1.0, 0.06], [-0.1, 0.16]] as [number, number][]) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.06, th, len), b.assetsMat('steelDark'));
-      m.position.set(g.x, CY / 2 + off, 11.6 - 5.5 / 2); m.rotation.x = ang; m.castShadow = true; b.add(m);
-    }
+    for (const [off, th] of [[1.0, 0.06], [-0.1, 0.16]] as [number, number][]) b.box('steelDark', g.x, CY / 2 + off, 11.6 - 5.5 / 2, 0.06, th, len, { rot: new THREE.Euler(ang, 0, 0), collide: false });
   }
   b.box('steelDark', 2, CY + 1.05, -3.7, 2.2, 0.06, 0.06); b.box('steelDark', 2, CY + 0.55, -3.7, 2.2, 0.04, 0.04, { collide: false });
   b.box('hazard', 2, 0.035, 11.9, 1.6, 0.012, 0.5, { collide: false });
@@ -142,6 +139,8 @@ export function buildKillhouse(b: LevelBuilder) {
   }
   b.light(-2, 2.8, -7.6, { intensity: 11, range: 9 }); b.light(8, 2.8, -8, { intensity: 11, range: 9, flicker: true }); b.light(-16.2, 2.93, 10.6, { intensity: 9, range: 8 });
   b.spawn.pos.set(-7.5, 0, 12.2); b.spawn.yaw = 0.35;
+  b.door(-2.6, 0.03, 6, 0, 1, 1.2); b.door(9.4, 0.03, -12, 0, 1, 1.2); b.door(14, 0.03, -0.6, -Math.PI / 2, 1, 1.2);
+  b.breakable('plywood', -2, 1.08, -3, 1.2, 2.1, 0.08, 0, 200);   // boarded doorway between rooms A1 and A2
   // ---- game mode data -------------------------------------------------------
   // the two teams start in opposite corners with the killhouse between them (no line of sight)
   b.spawnAt('t0', [[-19.4, 14.4], [-17.4, 14.6], [-15.4, 14.4], [-13.4, 14.6], [-18.4, 11.2], [-14.4, 11.2]]);

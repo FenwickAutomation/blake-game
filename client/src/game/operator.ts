@@ -4,16 +4,15 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { WeaponDef, Attachments } from '../../../shared/weapons';
+import type { OperatorDef } from '../../../shared/operators';
+import { hitZones } from '../../../shared/sim/hitzones';
 import { buildWeapon, flashTexture } from './gunModels';
 import { patchBake } from '../world/materials';
 
-export type HitPart = 'head' | 'body' | 'legs';
+export type { HitPart } from '../../../shared/sim/hitzones';
 export interface OperatorPose { speed: number; crouch: number; aimPitch: number; lean: number; alert: number; moving: boolean }
 
-const PALETTES = [
-  { cloth: 0x2c3644, vest: 0x191d23, helmet: 0x1f242b, accent: 0x3d9bff, skin: 0x2a2d31 },
-  { cloth: 0x6f6148, vest: 0x3a3a2c, helmet: 0x4b4737, accent: 0xff8a2b, skin: 0x2a2d31 },
-];
+const ACCENT = [0x3d9bff, 0xff8a2b];
 let LIGHT: { value: THREE.Vector2 } = { value: new THREE.Vector2(1, 0) };
 /** Each operator gets its own materials so it can be lit by the room it is standing in. */
 function mat(color: number, rough = 0.9, metal = 0, emissive = 0) {
@@ -30,7 +29,7 @@ function limb(a: THREE.Vector3, b: THREE.Vector3, r: number) {
 const at = (g: THREE.BufferGeometry, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 let FLASH: THREE.Texture | null = null;
-const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _inv = new THREE.Matrix4(), _p = new THREE.Vector3();
+const _d = new THREE.Vector3();
 
 class Bone extends THREE.Group {
   private parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
@@ -50,9 +49,9 @@ export class Operator {
   /** Baked light at this operator's position (set by the owner every so often). */
   light = { value: new THREE.Vector2(1, 0) };
 
-  constructor(team: number, weapon: WeaponDef, att: Attachments, variant = 0) {
+  constructor(team: number, weapon: WeaponDef, att: Attachments, od: OperatorDef) {
     LIGHT = this.light;
-    const P = PALETTES[team], cloth = mat(P.cloth), vest = mat(P.vest, 0.85), helm = mat(P.helmet, 0.7, 0.1), accent = mat(P.accent, 0.6, 0, 0.55), glove = mat(P.skin, 0.9), boot = mat(0x131416, 0.8), glass = mat(0x0a0d12, 0.15, 0.6), pad = mat(0x101113, 0.7);
+    const P = od.look, cloth = mat(P.cloth), vest = mat(P.vest, 0.85), helm = mat(P.helmet, 0.7, 0.1), accent = mat(ACCENT[team % 2], 0.6, 0, 0.55), glove = mat(0x2a2d31, 0.9), gear = mat(P.gear, 0.8), boot = mat(0x131416, 0.8), glass = mat(0x0a0d12, 0.15, 0.6), pad = mat(0x101113, 0.7);
     const { hips, spine, head, aim, thigh, shin } = this;
     this.root.add(hips); hips.position.y = 0.95; hips.add(spine);
     // pelvis + belt
@@ -69,16 +68,18 @@ export class Operator {
     spine.put(at(rb(0.35, 0.5, 0.23, 0.08), 0, 0.26, 0), cloth).put(at(rb(0.37, 0.37, 0.27, 0.05), 0, 0.27, 0), vest)
       .put(at(rb(0.1, 0.12, 0.05, 0.015), -0.11, 0.16, -0.15), vest).put(at(rb(0.1, 0.12, 0.05, 0.015), 0.0, 0.16, -0.15), vest).put(at(rb(0.1, 0.12, 0.05, 0.015), 0.11, 0.16, -0.15), vest)
       .put(at(rb(0.06, 0.13, 0.04, 0.012), 0.14, 0.35, -0.14), pad).put(at(new THREE.CylinderGeometry(0.004, 0.004, 0.16, 6), 0.165, 0.47, -0.13), pad)
-      .put(at(rb(0.28, 0.3, 0.09, 0.03), 0, 0.3, 0.16), vest).put(at(rb(0.24, 0.05, 0.012, 0.005), 0, 0.4, -0.137), accent)
+      .put(at(rb(0.24, 0.05, 0.012, 0.005), 0, 0.4, -0.137), accent).put(at(rb(0.3, 0.08, 0.06, 0.02), 0, 0.12, 0.13), gear)
       .put(at(rb(0.13, 0.08, 0.11, 0.03), 0, 0.5, 0), cloth);
+    if (P.pack) spine.put(at(rb(0.28, 0.34, 0.12, 0.04), 0, 0.3, 0.17), gear).put(at(rb(0.2, 0.1, 0.06, 0.02), 0, 0.2, 0.25), vest);
+    if (od.armour >= 120) spine.put(at(rb(0.2, 0.1, 0.06, 0.02), 0, 0.5, -0.13), vest).put(at(rb(0.12, 0.14, 0.05, 0.02), -0.2, 0.33, 0.0), vest).put(at(rb(0.12, 0.14, 0.05, 0.02), 0.2, 0.33, 0.0), vest);
     // shoulders (fixed to the torso) with team patches
     for (const sx of [-1, 1]) spine.put(at(new THREE.SphereGeometry(0.08, 12, 10), sx * 0.185, 0.44, 0), cloth).put(at(rb(0.012, 0.07, 0.08, 0.004), sx * 0.262, 0.42, 0), accent);
     // head + helmet + goggles + comms
     head.position.set(0, 0.56, 0); spine.add(head);
     head.put(at(new THREE.SphereGeometry(0.105, 16, 12), 0, 0.09, 0), mat(0x1c1d20, 0.95)).put(at(new THREE.SphereGeometry(0.125, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), 0, 0.105, 0.005), helm)
-      .put(at(rb(0.2, 0.055, 0.07, 0.025), 0, 0.105, -0.085), glass).put(at(rb(0.262, 0.03, 0.262, 0.012), 0, 0.085, 0.005), pad).put(at(rb(0.255, 0.018, 0.02, 0.006), 0, 0.2, -0.045), accent)
+      .put(at(P.visor ? rb(0.21, 0.11, 0.05, 0.02) : rb(0.2, 0.055, 0.07, 0.025), 0, P.visor ? 0.085 : 0.105, P.visor ? -0.098 : -0.085), glass).put(at(rb(0.262, 0.03, 0.262, 0.012), 0, 0.085, 0.005), pad).put(at(rb(0.255, 0.018, 0.02, 0.006), 0, 0.2, -0.045), accent)
       .put(at(rb(0.05, 0.09, 0.08, 0.02), -0.118, 0.07, 0.01), pad).put(at(rb(0.05, 0.09, 0.08, 0.02), 0.118, 0.07, 0.01), pad).put(at(rb(0.06, 0.05, 0.05, 0.015), 0, 0.225, -0.02), pad);
-    if (variant % 2) head.put(at(rb(0.09, 0.05, 0.07, 0.015), 0, 0.2, -0.1), pad); // NVG mount
+    if (P.nvg) head.put(at(rb(0.09, 0.05, 0.07, 0.015), 0, 0.2, -0.1), pad); // NVG mount
     // arms + weapon move together when aiming
     aim.position.set(0, 0.44, 0); spine.add(aim);
     const hand = weapon.slot === 'secondary';
@@ -142,29 +143,5 @@ export class Operator {
   }
 
   /** Bullet test in world space. Returns distance along the ray and which zone was hit. */
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, max: number): { dist: number; part: HitPart } | null {
-    if (this.dead) return null;
-    const r = this.root; // only position + yaw matter
-    _o.copy(origin).sub(r.position).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -r.rotation.y); _d.copy(dir).applyAxisAngle(THREE.Object3D.DEFAULT_UP, -r.rotation.y);
-    const c = this.crouch, hipY = 0.95 - c * 0.36, lx = this.lean * 0.12, tilt = this.lean * 0.34 * 0.55, fwd = c * 0.12;
-    let best: { dist: number; part: HitPart } | null = null;
-    const test = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, rad: number, part: HitPart) => {
-      const t = raySegment(_o, _d, ax, ay, az, bx, by, bz, rad); if (t >= 0 && t <= max && (!best || t < best.dist)) best = { dist: t, part };
-    };
-    test(lx + tilt * 1.2, hipY + 0.66 - c * 0.04, -fwd * 1.6, lx + tilt * 1.2, hipY + 0.66 - c * 0.04, -fwd * 1.6, 0.125, 'head');
-    test(lx, hipY + 0.05, 0, lx + tilt, hipY + 0.46, -fwd, 0.2, 'body');
-    test(-0.1 + lx, 0.12, c * -0.1, -0.1 + lx, hipY - 0.08, c * -0.2, 0.11, 'legs'); test(0.1 + lx, 0.12, c * 0.05, 0.1 + lx, hipY - 0.08, c * -0.3, 0.11, 'legs');
-    return best;
-  }
-}
-/** Ray vs capsule (segment a-b, radius r), approximate but accurate enough for hit zones. Returns distance or -1. */
-export function raySegment(o: THREE.Vector3, d: THREE.Vector3, ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number): number {
-  const ux = bx - ax, uy = by - ay, uz = bz - az, wx = o.x - ax, wy = o.y - ay, wz = o.z - az;
-  const a = 1, b = d.x * ux + d.y * uy + d.z * uz, c = ux * ux + uy * uy + uz * uz, dd = d.x * wx + d.y * wy + d.z * wz, e = ux * wx + uy * wy + uz * wz;
-  const den = a * c - b * b; let s = c < 1e-8 ? 0 : den < 1e-8 ? 0 : THREE.MathUtils.clamp((a * e - b * dd) / den, 0, 1);
-  const t = (b * s - dd); if (t < 0) return -1;
-  s = c < 1e-8 ? 0 : THREE.MathUtils.clamp((e + t * b) / c, 0, 1);
-  const px = o.x + d.x * t - (ax + ux * s), py = o.y + d.y * t - (ay + uy * s), pz = o.z + d.z * t - (az + uz * s), dist2 = px * px + py * py + pz * pz;
-  if (dist2 > r * r) return -1;
-  return Math.max(0, t - Math.sqrt(r * r - dist2));
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, max: number) { return this.dead ? null : hitZones(this.root.position, this.root.rotation.y, this.crouch, this.lean, origin, dir, max); }
 }

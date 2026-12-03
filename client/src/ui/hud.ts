@@ -7,8 +7,9 @@ export interface HudState {
   slots: SlotState[]; active: number; fireMode: string; tags: string[]; health: number; armour: number; spread: number; ads: number; reloading: boolean; yaw: number;
   courseTime: number; courseRunning: boolean; targetsDown: number; targetsTotal: number; lean: number; crouch: number; sprint: boolean; fov: number; best: number;
   prompt: string; shots: number; hits: number; headshots: number; scoreboard: boolean;
-  /** Set while playing a match against bots. */
-  match?: { label: string; clock: string; left: string; right: string; pipsA: boolean[] | null; pipsB: boolean[] | null; markers: { pos: THREE.Vector3; label: string }[]; progress: { label: string; value: number } | null; sub: string; rows: { name: string; team: number; k: number; d: number; score: number; me: boolean; alive: boolean }[]; ffa: boolean } | null;
+  maxArmour?: number; gadget?: { name: string; count: number; key: string } | null;
+  /** Set while playing a match. */
+  match?: { label: string; clock: string; left: string; right: string; pipsA: boolean[] | null; pipsB: boolean[] | null; markers: { pos: THREE.Vector3; label: string }[]; progress: { label: string; value: number } | null; sub: string; rows: { name: string; team: number; k: number; d: number; score: number; me: boolean; alive: boolean; ping?: number }[]; ffa: boolean } | null;
   dead: boolean;
 }
 export const fmtTime = (t: number) => { const m = Math.floor(t / 60), s = t - m * 60; return `${String(m).padStart(2, '0')}:${s.toFixed(2).padStart(5, '0')}`; };
@@ -43,6 +44,7 @@ const HUD_HTML = `
   </div>
 </div>
 <div id="scoreboard"><h3 id="sb-title">TRAINING SESSION</h3><div class="sb-grid" id="sb-grid"></div><div id="sb-table"></div></div>
+<div id="gadget"></div><div id="killcard"></div><div id="flashbang"></div>
 <div id="controls-card"></div>`;
 
 export class Hud {
@@ -55,7 +57,7 @@ export class Hud {
 
   constructor() {
     $('hud').innerHTML = HUD_HTML;
-    for (const id of ['ammo-mag', 'ammo-res', 'wname', 'hp', 'hp-bar', 'crosshair', 'hitmarker', 'compass-strip', 'course-time', 'course-targets', 'course-best', 'banner', 'banner-title', 'banner-sub', 'hint', 'prompt', 'stance', 'lean-l', 'lean-r', 'reload-tip', 'fps', 'controls-card', 'feed', 'dmg', 'hurt', 'objective', 'obj-label', 'obj-dist', 'armour', 'slots', 'wicon', 'tags', 'fire-mode', 'clock', 'scoreboard', 'sb-grid', 'course', 'mode-label', 'team-a', 'team-b', 'score-a', 'score-b', 'subline', 'radio', 'progress', 'progress-label', 'progress-bar', 'markers', 'sb-title', 'sb-table', 'vitals', 'weapons']) this.el[id] = $(id);
+    for (const id of ['ammo-mag', 'ammo-res', 'wname', 'hp', 'hp-bar', 'crosshair', 'hitmarker', 'compass-strip', 'course-time', 'course-targets', 'course-best', 'banner', 'banner-title', 'banner-sub', 'hint', 'prompt', 'stance', 'lean-l', 'lean-r', 'reload-tip', 'fps', 'controls-card', 'feed', 'dmg', 'hurt', 'objective', 'obj-label', 'obj-dist', 'armour', 'slots', 'wicon', 'tags', 'fire-mode', 'clock', 'scoreboard', 'sb-grid', 'course', 'mode-label', 'team-a', 'team-b', 'score-a', 'score-b', 'subline', 'radio', 'progress', 'progress-label', 'progress-bar', 'markers', 'sb-title', 'sb-table', 'vitals', 'weapons', 'flashbang', 'killcard', 'gadget']) this.el[id] = $(id);
     const names: Record<number, string> = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
     let html = '';
     for (let d = -360; d < 720; d += 15) {
@@ -79,14 +81,19 @@ export class Hud {
   private cls(key: string, el: HTMLElement, name: string, on: boolean) { if (this.last[key] !== on) { this.last[key] = on; el.classList.toggle(name, on); } }
 
   showControls() { this.el['controls-card'].classList.add('show'); setTimeout(() => this.el['controls-card'].classList.remove('show'), 10000); }
-  hitmarker(head: boolean) { const e = this.el.hitmarker; e.className = ''; void e.offsetWidth; e.className = head ? 'hit head' : 'hit'; }
+  hitmarker(head: boolean, kill = false) { const e = this.el.hitmarker; e.className = ''; void e.offsetWidth; e.className = (head ? 'hit head' : 'hit') + (kill ? ' kill' : ''); }
+  /** White-out from a flashbang (0..1). */
+  flash(amount: number) { const f = this.el.flashbang; f.style.transition = 'none'; f.style.opacity = String(Math.min(1, 0.35 + amount)); void f.offsetWidth; f.style.transition = `opacity ${(1 + amount * 3.2).toFixed(1)}s ease-in ${(amount * 1.4).toFixed(1)}s`; f.style.opacity = '0'; }
+  /** Card shown while dead: who got you, with what, and how much health they had left. */
+  killedBy(name: string, weapon: string, hp: number) { const k = this.el.killcard; if (!name) { k.classList.remove('show'); return; } k.innerHTML = `<span>KILLED BY</span><b>${name}</b><em>${weapon}${hp > 0 ? ` · ${Math.ceil(hp)} HP LEFT` : ''}</em>`; k.classList.add('show'); }
   banner(title: string, sub: string, ms = 0) { this.el['banner-title'].innerHTML = title; this.el['banner-sub'].textContent = sub; this.el.banner.classList.add('show'); if (ms) setTimeout(() => this.el.banner.classList.remove('show'), ms); }
   courseComplete(time: number, best: number, isBest: boolean, acc: number) { this.banner(isBest ? 'NEW <b>BEST</b>' : 'COURSE <b>CLEAR</b>', `${fmtTime(time)}  ·  BEST ${fmtTime(best)}  ·  ACCURACY ${Math.round(acc * 100)}%`); }
   courseReset() { this.el.banner.classList.remove('show'); }
   /** Kill feed line, e.g. YOU [gun] TARGET. */
   feed(who: string, weaponId: string, victim: string, head: boolean, friendly = true, victimFriendly = false) {
     const row = document.createElement('div'); row.className = 'row' + (friendly ? ' mine' : ' foe') + (victimFriendly ? ' vf' : '');
-    row.innerHTML = `<b>${who}</b><img src="${this.iconFor(weaponId)}" alt="">${head ? '<svg viewBox="0 0 24 24" class="hs"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 1v6M12 17v6M1 12h6M17 12h6" stroke="currentColor" stroke-width="2.5"/></svg>' : ''}<span>${victim}</span>`;
+    const icon = this.iconFor(weaponId);
+    row.innerHTML = `<b>${who}</b>${icon ? `<img src="${icon}" alt="">` : `<i class="wtxt">${weaponId.toUpperCase()}</i>`}${head ? '<svg viewBox="0 0 24 24" class="hs"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M12 1v6M12 17v6M1 12h6M17 12h6" stroke="currentColor" stroke-width="2.5"/></svg>' : ''}<span>${victim}</span>`;
     const f = this.el.feed; f.appendChild(row); while (f.children.length > 6) f.firstChild!.remove();
     setTimeout(() => row.classList.add('out'), 5000); setTimeout(() => row.remove(), 5600);
   }
@@ -102,8 +109,9 @@ export class Hud {
     setTimeout(() => row.classList.add('out'), 4200); setTimeout(() => row.remove(), 4800);
   }
   static tableHtml(rows: { name: string; team: number; k: number; d: number; score: number; me: boolean; alive?: boolean }[], ffa: boolean) {
-    const row = (r: (typeof rows)[0]) => `<tr class="${r.me ? 'me' : ''}${r.alive === false ? ' dead' : ''}"><td>${r.name}</td><td>${r.k}</td><td>${r.d}</td><td>${r.score}</td></tr>`;
-    const head = '<tr><th>OPERATOR</th><th>K</th><th>D</th><th>SCORE</th></tr>';
+    const pg = rows.some((r) => (r as any).ping != null);
+    const row = (r: (typeof rows)[0]) => `<tr class="${r.me ? 'me' : ''}${r.alive === false ? ' dead' : ''}"><td>${r.name}</td><td>${r.k}</td><td>${r.d}</td><td>${r.score}</td>${pg ? `<td>${(r as any).ping < 0 ? 'BOT' : (r as any).ping + ' ms'}</td>` : ''}</tr>`;
+    const head = `<tr><th>OPERATOR</th><th>K</th><th>D</th><th>SCORE</th>${pg ? '<th>PING</th>' : ''}</tr>`;
     if (ffa) return `<table class="sbt">${head}${rows.map(row).join('')}</table>`;
     return [0, 1].map((t) => `<table class="sbt t${t}"><caption>${t ? 'ORANGE' : 'BLUE'}</caption>${head}${rows.filter((r) => r.team === t).map(row).join('')}</table>`).join('');
   }
@@ -142,7 +150,8 @@ export class Hud {
     this.set('hp', e.hp, Math.ceil(s.health));
     const hpw = Math.max(0, s.health) + '%'; if (this.last.hpw !== hpw) { this.last.hpw = hpw; e['hp-bar'].style.width = hpw; }
     this.cls('hplow', e.hp, 'low', s.health <= 30);
-    const seg = Math.ceil(s.armour / 20); if (this.last.arm !== seg) { this.last.arm = seg; [...e.armour.children].forEach((c, i) => c.classList.toggle('on', i < seg)); }
+    const seg = Math.ceil(s.armour / ((s.maxArmour ?? 100) / 5)); if (this.last.arm !== seg) { this.last.arm = seg; [...e.armour.children].forEach((c, i) => c.classList.toggle('on', i < seg)); }
+    const gd = s.gadget ? `<kbd>${s.gadget.key}</kbd><b>${s.gadget.name}</b><span>×${s.gadget.count}</span>` : ''; if (this.last.gd !== gd) { this.last.gd = gd; e.gadget.innerHTML = gd; e.gadget.classList.toggle('show', !!gd && !s.dead); e.gadget.classList.toggle('none', !!s.gadget && s.gadget.count === 0); }
     // crosshair gap follows real bullet spread
     const gap = Math.round(4 + s.spread * (innerHeight / s.fov));
     if (this.last.gap !== gap) { this.last.gap = gap; e.crosshair.style.setProperty('--gap', gap + 'px'); }

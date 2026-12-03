@@ -4,10 +4,10 @@ import type { AudioEngine } from '../core/audio';
 import type { Input } from '../core/input';
 import type { WeaponPreview } from './preview';
 import { GAME_VERSION } from '../../../shared/protocol';
-import { MAPS, MAP_ORDER } from '../world/maps';
-import { DIFFS, MODES, type Difficulty, type MatchConfig, type ModeId } from '../ai/types';
+import { MAPS, MAP_ORDER } from '../../../shared/maps';
+import { DIFFS, MODES, type Difficulty, type MatchConfig, type ModeId } from '../../../shared/sim/types';
 import { Hud } from './hud';
-import type { MatchResult } from '../game/match';
+import type { ResultView as MatchResult } from '../game/view';
 import { WEAPONS, PRIMARIES, SECONDARIES, OPTICS, statBars, type WeaponDef, type OpticId, type LaserColor } from '../../../shared/weapons';
 
 const $ = (id: string) => document.getElementById(id)!;

@@ -167,6 +167,11 @@ kbd { font-family:var(--head); font-weight:600; font-size:12px; letter-spacing:.
 #end-table { font-family:var(--head); text-align:left; } .end-btns { display:flex; gap:10px; margin-top:18px; } .end-btns .btn { flex:1; margin:0; padding:12px; font-size:15px; }
 
 .mcard.off { opacity:.35; cursor:default; }
+#hitmarker.kill i { background:var(--enemy); height:14px; } #feed .wtxt { font-style:normal; font-size:11px; letter-spacing:.14em; padding:1px 6px; border:1px solid rgba(255,255,255,.35); }
+#flashbang { position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none; }
+#killcard { position:absolute; left:50%; bottom:20%; transform:translateX(-50%); text-align:center; padding:10px 26px; background:rgba(10,12,15,.72); border-top:2px solid var(--enemy); opacity:0; transition:opacity .3s; text-shadow:none; } #killcard.show { opacity:1; }
+#killcard span { display:block; font-size:11px; letter-spacing:.3em; color:var(--muted); } #killcard b { display:block; font-size:30px; letter-spacing:.14em; color:var(--orange); line-height:1.1; } #killcard em { font-style:normal; font-size:12px; letter-spacing:.2em; color:#d5d8dc; }
+#gadget { position:absolute; right:34px; bottom:178px; display:none; align-items:center; gap:8px; padding:4px 10px; background:rgba(10,12,15,.5); border-right:2px solid #fff; font-size:13px; letter-spacing:.14em; } #gadget.show { display:flex; } #gadget.none { opacity:.4; } #gadget span { font-size:16px; font-weight:700; } #gadget kbd { font-size:10px; }
 /* settings extras */
 .tabs { display:flex; gap:4px; margin-bottom:6px; border-bottom:1px solid var(--line); } .tabs button { padding:9px 14px; font-family:var(--head); font-weight:600; letter-spacing:.2em; font-size:13px; color:#9aa0a8; border-bottom:2px solid transparent; margin-bottom:-1px; transition:color .15s; }
 .tabs button:hover { color:#fff; } .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }

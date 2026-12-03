@@ -8,7 +8,7 @@ import { AudioEngine } from './core/audio';
 import { Net } from './core/net';
 import { saveSettings, loadout } from './core/settings';
 import { Level } from './world/level';
-import { MAPS } from './world/maps';
+import { MAPS } from '../../shared/maps';
 import { store } from './core/settings';
 import { Game } from './game/game';
 import { Hud } from './ui/hud';
@@ -122,7 +122,7 @@ async function boot() {
   function frame() {
     requestAnimationFrame(frame);
     const now = performance.now(); const dt = Math.min((now - last) / 1000, 0.05); last = now; time += dt;
-    level.update(time, gfx.camera);
+    level.tick(time, gfx.camera);
     if (mode === 'menu') { menuT += dt; placeMenuCamera(menuT); game.update(dt, time, false, true); gfx.exposureTarget = 1.05; }
     else if (mode === 'game') {
       // The pause menu simply follows the mouse capture state (Esc releases the mouse).

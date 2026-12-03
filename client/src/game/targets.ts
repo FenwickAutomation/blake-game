@@ -1,6 +1,6 @@
 // Steel pop-down silhouette targets.
 import * as THREE from 'three';
-import type { TargetSpot } from '../world/builder';
+import type { TargetSpot } from '../../../shared/sim/builder';
 
 export interface TargetHit { target: Target; point: THREE.Vector3; normal: THREE.Vector3; dist: number; head: boolean }
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _inv = new THREE.Matrix4();

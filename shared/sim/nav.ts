@@ -1,7 +1,7 @@
 // Navigation map for the AI: a fine multi-level grid of walkable spots built automatically from the
 // level's collision mesh. Handles stairs, ramps and upper floors. Also knows which spots are next to cover.
 import * as THREE from 'three';
-import type { Level } from './level';
+import type { SimWorld } from './world';
 
 const CS = 0.4, STEP = 0.36, R = 0.38;
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -20,7 +20,7 @@ export class NavGrid {
   // A* scratch
   private g!: Float32Array; private f!: Float32Array; private from!: Int32Array; private stamp!: Uint32Array; private closed!: Uint32Array; private run = 0;
 
-  constructor(private level: Level, seed: THREE.Vector3) {
+  constructor(private level: SimWorld, seed: THREE.Vector3) {
     const bb = level.data.bounds;
     this.x0 = bb.min.x + 0.6; this.z0 = bb.min.z + 0.6;
     this.nx = Math.floor((bb.max.x - 0.6 - this.x0) / CS) + 1; this.nz = Math.floor((bb.max.z - 0.6 - this.z0) / CS) + 1;
@@ -30,7 +30,7 @@ export class NavGrid {
     for (let iz = 0; iz < this.nz; iz++) for (let ix = 0; ix < this.nx; ix++) {
       const x = this.x0 + ix * CS, z = this.z0 + iz * CS; let from = top;
       for (let guard = 0; guard < 6 && from > -0.3; guard++) {
-        const h = level.raycast(_o.set(x, from, z), DOWN, from + 1); if (!h) break;
+        const h = level.rayStatic(_o.set(x, from, z), DOWN, from + 1); if (!h) break;
         from = h.point.y - 0.05;
         if (h.back || h.normal.y < 0.7 || h.point.y < -0.2) continue;
         if (!this.fits(x, h.point.y, z)) continue;
@@ -64,9 +64,9 @@ export class NavGrid {
   /** Could a standing person fit here? */
   private fits(x: number, y: number, z: number) {
     const lv = this.level;
-    if (lv.raycast(_o.set(x, y + 0.35, z), UP, 1.45)) return false;
-    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; if (lv.raycast(_o.set(x, y + 0.5, z), _d.set(Math.cos(a), 0, Math.sin(a)), R)) return false; }
-    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; if (lv.raycast(_o.set(x, y + 1.25, z), _d.set(Math.cos(a), 0, Math.sin(a)), R)) return false; }
+    if (lv.rayStatic(_o.set(x, y + 0.35, z), UP, 1.45)) return false;
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; if (lv.rayStatic(_o.set(x, y + 0.5, z), _d.set(Math.cos(a), 0, Math.sin(a)), R)) return false; }
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + Math.PI / 4; if (lv.rayStatic(_o.set(x, y + 1.25, z), _d.set(Math.cos(a), 0, Math.sin(a)), R)) return false; }
     return true;
   }
   pos(id: number, out = new THREE.Vector3()) { return out.set(this.x[id], this.y[id], this.z[id]); }

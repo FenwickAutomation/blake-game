@@ -55,6 +55,7 @@ export class WeaponPreview {
   /** White side-on silhouette of a weapon as an image URL (cached). */
   icon(id: string): string {
     const hit = this.icons.get(id); if (hit) return hit;
+    if (!WEAPONS[id]) return '';
     const def = WEAPONS[id], W = 320, H = 110;
     const rig = buildWeapon(def, defaultAttachments(def), 'red', false);
     const white = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });

@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { settings } from './settings';
 
-export type Surface = 'concrete' | 'wood' | 'metal' | 'asphalt' | 'rubber' | 'dirt' | 'carpet' | 'tile' | 'grass';
+import type { Surface } from '../../../shared/sim/mats';
+export type { Surface };
 
 export class AudioEngine {
   ctx!: AudioContext;
@@ -171,6 +172,16 @@ export class AudioEngine {
     this.burst(o, { dur: 0.09, gain: 0.9, type: 'highpass', f0: 3200 }); this.burst(o, { t: 0.05, dur: 0.5, gain: 0.35, type: 'highpass', f0: 5000 });
     for (let i = 0; i < 9; i++) this.tone(o, { t: Math.random() * 0.35, dur: 0.05 + Math.random() * 0.12, gain: 0.07 + Math.random() * 0.08, f0: 2500 + Math.random() * 5500 });
   }
+  door(pos: THREE.Vector3, kick: boolean, smashed = false) {
+    if (!this.started) return; const o = this.out(pos, 0.25);
+    if (kick || smashed) { this.burst(o, { dur: 0.12, gain: 1.3, f0: 900, f1: 120 }); this.tone(o, { dur: 0.18, gain: 1.0, f0: 120, f1: 45, type: 'triangle' }); this.burst(o, { t: 0.04, dur: 0.2, gain: 0.5, type: 'bandpass', f0: 1800, q: 1 }); }
+    else { this.burst(o, { dur: 0.06, gain: 0.3, type: 'bandpass', f0: 1500, q: 4 }); this.tone(o, { t: 0.02, dur: 0.35, gain: 0.07, f0: 190, f1: 260, type: 'sawtooth', attack: 0.1 }); this.burst(o, { t: 0.3, dur: 0.07, gain: 0.25, f0: 500, f1: 150 }); }
+  }
+  crash(pos: THREE.Vector3) { if (!this.started) return; const o = this.out(pos, 0.3); this.burst(o, { dur: 0.3, gain: 1.2, type: 'bandpass', f0: 1100, f1: 400, q: 0.8 }); this.burst(o, { t: 0.05, dur: 0.4, gain: 0.5, f0: 2500, f1: 300 }); this.tone(o, { dur: 0.16, gain: 0.6, f0: 140, f1: 60, type: 'triangle' }); }
+  hiss(pos: THREE.Vector3) { if (!this.started) return; const o = this.out(pos, 0.1); this.burst(o, { dur: 0.06, gain: 0.7, f0: 2000, f1: 400 }); this.burst(o, { t: 0.05, dur: 3.5, gain: 0.3, type: 'highpass', f0: 3500, attack: 0.2 }); }
+  bang(pos: THREE.Vector3) { if (!this.started) return; const o = this.out(pos, 0.7); this.burst(o, { dur: 0.08, gain: 2.2, type: 'highpass', f0: 1500 }); this.burst(o, { dur: 0.5, gain: 1.4, f0: 6000, f1: 300 }); this.tone(o, { dur: 0.25, gain: 1.2, f0: 220, f1: 60, type: 'triangle' }); }
+  /** Ears ringing after a flashbang. */
+  ringing(amount: number) { if (!this.started) return; const o = this.ctx.createGain(); o.connect(this.sfx); this.tone(o, { dur: 1.5 + amount * 3, gain: 0.18 * amount, f0: 5200, attack: 0.05 }); this.tone(o, { dur: 1.2 + amount * 2.5, gain: 0.1 * amount, f0: 7400, attack: 0.05 }); }
   /** Steel target ring. */
   steel(pos: THREE.Vector3, head: boolean) {
     if (!this.started) return;

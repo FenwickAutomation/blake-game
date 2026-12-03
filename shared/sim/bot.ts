@@ -1,11 +1,12 @@
 // AI soldier: senses (sight, hearing), memory, decisions (cover, peek, push, hold, retreat, objectives)
 // and human-like aiming (reaction time, settling error, recoil, turn-speed limit).
 import * as THREE from 'three';
-import { WEAPONS, type WeaponDef } from '../../../shared/weapons';
-import { Operator } from '../game/operator';
-import type { Level } from '../world/level';
+import { WEAPONS, type WeaponDef } from '../weapons';
+import { OPERATORS, type OperatorDef } from '../operators';
+import type { SimWorld } from './world';
 import { DIFFS, type Combatant, type DifficultyDef, type Personality } from './types';
-import type { Match } from '../game/match';
+import type { Match } from './match';
+import type { NadeKind } from './events';
 
 interface Memory { aw: number; spotted: boolean; visible: boolean; lastSeen: number; lastPos: THREE.Vector3 }
 interface Cover { pos: THREE.Vector3; peek: THREE.Vector3 | null; crouch: boolean; side: number }
@@ -20,9 +21,11 @@ const LOADOUTS: Record<Personality, string[]> = { rusher: ['smg', 'smg', 'shotgu
 
 export class Bot implements Combatant {
   alive = true; pos = new THREE.Vector3(); health = 100; armour = 100; kills = 0; deaths = 0; score = 0; headshots = 0; damage = 0;
-  isPlayer = false; crouch = 0; speed = 0; lightOn = false; respawnT = 0; weaponId: string;
-  op: Operator; def: WeaponDef; D: DifficultyDef;
+  isBot = true; crouch = 0; speed = 0; lightOn = false; respawnT = 0; weaponId: string; ping = 0; gone = false;
+  op: OperatorDef = OPERATORS.cinder; gadgets: Partial<Record<NadeKind, number>> = {}; blindUntil = 0; lastHurt = -99;
+  def: WeaponDef; D: DifficultyDef;
   yaw = 0; aimYaw = 0; aimPitch = 0; lean = 0;
+  get pitch() { return this.aimPitch; }
   state = 'idle';
   private mem = new Map<number, Memory>(); target: Combatant | null = null;
   private thinkT = Math.random() * 0.2; private path: THREE.Vector3[] | null = null; private pathI = 0; private goal = new THREE.Vector3(); private hasGoal = false; private repathT = 0;
@@ -32,13 +35,12 @@ export class Bot implements Combatant {
   private ammo: number; private reloadT = 0; private fireT = 0; private burst = 0; private pauseT = 0;
   private heard: THREE.Vector3 | null = null; private heardT = -99; private lookAt: THREE.Vector3 | null = null;
   private holdT = 0; private strafeT = 0; private stride = 0; private stuckT = 0; private lastPos = new THREE.Vector3(); private calloutT = -99; private hurtT = -99; private objective: Objective | null = null; private objT = 0;
-  private flank = false; alert = 0; private startT = 0;
+  private flank = false; alert = 0; private startT = 0; private nadeT = 0; private blockT = 0;
   get coverPos() { return this.cover ? this.cover.pos : null; }
 
-  constructor(public id: number, public name: string, public team: number, public personality: Personality, diff: keyof typeof DIFFS, private level: Level, private match: Match, variant: number) {
+  constructor(public id: number, public name: string, public team: number, public personality: Personality, diff: keyof typeof DIFFS, private level: SimWorld, private match: Match, _variant: number) {
     this.D = DIFFS[diff];
     const pick = LOADOUTS[personality]; this.weaponId = pick[Math.floor(Math.random() * pick.length)]; this.def = WEAPONS[this.weaponId]; this.ammo = this.def.mag;
-    this.op = new Operator(team % 2, this.def, { optic: personality === 'sniper' ? 'x25' : 'reddot', suppressor: false, grip: false, laser: false }, variant);
   }
   eye(out: THREE.Vector3) { return out.set(this.pos.x, this.pos.y + 1.6 - this.crouch * 0.42, this.pos.z).addScaledVector(_c.set(Math.cos(this.yaw), 0, -Math.sin(this.yaw)), this.lean * 0.3); }
   chest(out: THREE.Vector3) { return out.set(this.pos.x, this.pos.y + 1.2 - this.crouch * 0.35, this.pos.z); }
@@ -46,7 +48,7 @@ export class Bot implements Combatant {
   spawn(p: THREE.Vector3, faceTo: THREE.Vector3) {
     this.pos.copy(p); this.alive = true; this.health = 100; this.armour = 100; this.ammo = this.def.mag; this.reloadT = 0; this.mem.clear(); this.target = null; this.path = null; this.hasGoal = false; this.cover = null;
     this.heard = null; this.lookAt = null; this.objective = null; this.objT = 0; this.crouch = 0; this.lean = 0; this.peeking = false; this.state = 'idle'; this.recoil = 0; this.respawnT = 0;
-    this.yaw = this.aimYaw = Math.atan2(-(faceTo.x - p.x), -(faceTo.z - p.z)); this.aimPitch = 0; this.op.revive(); this.lastPos.copy(p); this.stuckT = 0;
+    this.yaw = this.aimYaw = Math.atan2(-(faceTo.x - p.x), -(faceTo.z - p.z)); this.aimPitch = 0; this.lastPos.copy(p); this.stuckT = 0; this.nadeT = this.match.time + rnd(6, 14); this.blockT = 0;
     this.startT = this.match.time + rnd(0.8, 3.2); this.reactT = 1.2; // take a moment to get moving, like a person would
   }
   // ------------------------------------------------------------------ senses
@@ -59,14 +61,16 @@ export class Bot implements Combatant {
     if (loud > 0.35 || !this.target) this.lookAt = this.heard;
   }
   onDamaged(attacker: Combatant | null, from: THREE.Vector3 | null, amount: number) {
-    this.hurtT = this.match.time; this.op.hit(); this.errYaw += gauss() * 4; this.errPitch += gauss() * 3;
+    this.hurtT = this.match.time; this.errYaw += gauss() * 4; this.errPitch += gauss() * 3;
     if (attacker && this.match.enemies(this, attacker)) { const m = this.memory(attacker); m.aw = Math.max(m.aw, 0.9); if (!m.visible) { m.lastPos.copy(attacker.pos); m.lastSeen = this.match.time; m.spotted = true; this.lookAt = attacker.pos.clone(); } }
     else if (from) this.lookAt = from.clone();
     if (amount > 0 && !this.cover) this.coverT = 0;
   }
+  /** Flashbanged: forget who was in view and lose aim for a while. */
+  onBlinded() { this.target = null; for (const m of this.mem.values()) m.visible = false; this.errYaw += gauss() * 25; this.errPitch += gauss() * 12; this.reactT = Math.max(this.reactT, 0.6); }
   private memory(c: Combatant) { let m = this.mem.get(c.id); if (!m) { m = { aw: 0, spotted: false, visible: false, lastSeen: -99, lastPos: new THREE.Vector3() }; this.mem.set(c.id, m); } return m; }
   private perceive(dt: number) {
-    const now = this.match.time, eye = this.eye(_e), lv = this.level; let best: Combatant | null = null, bestScore = -1e9;
+    const now = this.match.time, eye = this.eye(_e), lv = this.level, blind = now < this.blindUntil; let best: Combatant | null = null, bestScore = -1e9;
     for (const e of this.match.all) {
       if (e === this || !e.alive || !this.match.enemies(this, e) || this.match.isProtected(e)) continue;
       const m = this.memory(e), d = this.pos.distanceTo(e.pos);
@@ -74,7 +78,7 @@ export class Bot implements Combatant {
       if (d < 70) {
         const ang = Math.abs(wrap(Math.atan2(-(e.pos.x - this.pos.x), -(e.pos.z - this.pos.z)) - this.aimYaw));
         const fov = (this.alert > 0.5 ? 1.25 : 1.0) + (m.spotted ? 0.5 : 0);
-        if (ang < fov || d < 2.2) vis = lv.clear(eye, e.eye(_a)) || lv.clear(eye, e.chest(_a));
+        if (!blind && (ang < fov || d < 2.2)) vis = (lv.clear(eye, e.eye(_a)) || lv.clear(eye, e.chest(_a))) && !this.match.smoked(eye, e.chest(_a));
       }
       if (vis) {
         const light = e.lightOn ? 1.7 : this.match.lightAt(e.pos);
@@ -103,11 +107,12 @@ export class Bot implements Combatant {
   }
   // ------------------------------------------------------------------ decisions
   private think(dt: number) {
-    const now = this.match.time; this.perceive(dt); this.level.bakeAt(this.pos, this.op.light.value);
+    const now = this.match.time; this.perceive(dt);
     const t = this.target, D = this.D, hurt = this.health < 38, lowAmmo = this.ammo <= 0;
     this.alert += ((t || now - this.heardT < 6 || now - this.hurtT < 6 ? 1 : this.lastKnown() ? 0.8 : 0.25) - this.alert) * 0.5;
     if (this.reloadT <= 0 && (lowAmmo || (!t && this.ammo < this.def.mag * 0.35))) { this.reloadT = this.def.shellReload ? this.def.reloadTime * (this.def.mag - this.ammo) : this.def.reloadTime; this.match.sound(this.pos, 7, this); if (t && now - this.calloutT > 4) { this.calloutT = now; this.match.radio(this, 'Reloading, cover me!'); } }
 
+    this.considerGrenade(now);
     if (t) {
       const threat = t.pos, d = this.pos.distanceTo(threat);
       const wantsCover = this.reloadT > 0 || hurt || (this.personality !== 'rusher' && Math.random() < 0.5 + D.tactic * 0.5) || (this.personality === 'rusher' && d > 14 && D.tactic > 0.5);
@@ -156,6 +161,21 @@ export class Bot implements Combatant {
     const dObj = this.pos.distanceTo(obj.pos);
     if (dObj > 0.8) { this.wantCrouch = false; this.go(obj.pos); } else { this.stop(); this.wantCrouch = obj.hold && this.personality !== 'rusher'; }
     if (obj.look && dObj < 3) this.lookAt = obj.look;
+  }
+  /** Use a grenade when it makes sense: flash or frag an enemy who is out of sight, smoke when hurt or planting. */
+  private considerGrenade(now: number) {
+    if (now < this.nadeT || now < this.blindUntil || this.reloadT > 0) return;
+    const D = this.D, known = this.lastKnown(); let kind: NadeKind | null = null, at: THREE.Vector3 | null = null;
+    if (known && known.age < 5 && !this.target) {
+      const d = this.pos.distanceTo(known.pos);
+      if (d > 6 && d < 19 && (this.gadgets.flash ?? 0) > 0 && Math.random() < 0.5 * D.tactic) { kind = 'flash'; at = known.pos; }
+      else if (d > 9 && d < 24 && (this.gadgets.frag ?? 0) > 0 && Math.random() < 0.4 * D.tactic) { kind = 'frag'; at = known.pos; }
+    } else if ((this.gadgets.smoke ?? 0) > 0 && (this.state === 'plant' || (this.state === 'retreat' && this.target)) && Math.random() < 0.6 * D.tactic) { kind = 'smoke'; at = this.target ? _a.copy(this.pos).lerp(this.target.pos, 0.35).clone() : this.pos; }
+    if (!kind || !at) { this.nadeT = now + 1.5; return; }
+    const eye = this.eye(new THREE.Vector3()), to = _b.copy(at).sub(eye), dist = Math.hypot(to.x, to.z);
+    const dir = new THREE.Vector3(to.x / (dist || 1), 0, to.z / (dist || 1)); dir.y = THREE.MathUtils.clamp(dist * 0.028 - 0.05 + to.y * 0.05, -0.1, 0.75); dir.normalize();
+    if (this.level.raycast(eye, dir, 2.2)) { this.nadeT = now + 2; return; } // would bounce straight back
+    if (this.match.throwNade(this, kind, eye, dir)) { this.nadeT = now + rnd(9, 18); if (kind !== 'smoke') this.match.radio(this, kind === 'frag' ? 'Frag out!' : 'Flashbang out!'); else this.match.radio(this, 'Popping smoke!'); }
   }
   private holdTime() { return this.personality === 'anchor' ? 9 : 5; }
   private stop() { this.path = null; this.hasGoal = false; }
@@ -218,7 +238,7 @@ export class Bot implements Combatant {
   // ------------------------------------------------------------------ per-frame
   update(dt: number, lod: boolean) {
     const m = this.match;
-    if (!this.alive) { this.op.update(dt, POSE0); return; }
+    if (!this.alive) return;
     this.thinkT -= dt; if (this.thinkT <= 0) { const iv = (lod ? 0.3 : 0.11) + Math.random() * 0.04; this.thinkT = iv; this.think(iv); }
     if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) this.ammo = this.def.mag; }
     // ---- move along the path
@@ -226,7 +246,15 @@ export class Bot implements Combatant {
     if (this.path && this.pathI < this.path.length) {
       const wp = this.path[this.pathI]; _a.set(wp.x - this.pos.x, 0, wp.z - this.pos.z); const d = _a.length();
       if (d < 0.22) this.pathI++;
-      else { _a.multiplyScalar(Math.min(sp * dt, d) / d); _b.copy(this.pos).add(_a); const fy = nav.floor(_b); if (fy != null) { this.pos.x = _b.x; this.pos.z = _b.z; this.pos.y += (fy - this.pos.y) * Math.min(1, dt * 14); moving = true; } else { this.path = null; this.repathT = 0; } }
+      else {
+        _a.multiplyScalar(Math.min(sp * dt, d) / d); _b.copy(this.pos).add(_a);
+        // a closed door or barricade in the way: open the door, or smash through the barricade
+        const blk = this.level.blocker(this.pos, _c.copy(this.pos).addScaledVector(_a, 0.5 / Math.max(1e-4, _a.length())));
+        if (blk) {
+          if (blk.kind === 'door') { const door = this.level.doors[blk.i]; if (door.target === 0 && m.time > this.blockT) { this.blockT = m.time + 0.9; this.level.useDoor(blk.i, this.pos, this.alert > 0.7 && this.personality === 'rusher', true); m.sound(this.pos, 9, this); } }
+          else if (m.time > this.blockT) { this.blockT = m.time + 0.45; m.melee(this, this.eye(new THREE.Vector3()), new THREE.Vector3(-Math.sin(this.aimYaw), -0.25, -Math.cos(this.aimYaw)).normalize()); }
+        } else { const fy = nav.floor(_b); if (fy != null) { this.pos.x = _b.x; this.pos.z = _b.z; this.pos.y += (fy - this.pos.y) * Math.min(1, dt * 14); moving = true; } else { this.path = null; this.repathT = 0; } }
+      }
     }
     // keep apart from others
     for (const o of m.all) { if (o === this || !o.alive) continue; const dx = this.pos.x - o.pos.x, dz = this.pos.z - o.pos.z, d2 = dx * dx + dz * dz; if (d2 < 0.42 && d2 > 1e-5 && Math.abs(o.pos.y - this.pos.y) < 1.2) { const d = Math.sqrt(d2), push = (0.65 - d) * 0.5; _b.set(this.pos.x + dx / d * push, this.pos.y, this.pos.z + dz / d * push); if (nav.floor(_b) != null) { this.pos.x = _b.x; this.pos.z = _b.z; } } }
@@ -266,9 +294,6 @@ export class Bot implements Combatant {
       this.fireT = semi ? Math.max(60 / this.def.rpm, rnd(0.22, 0.42) * (1.5 - D.recoil * 0.6)) : 60 / this.def.rpm;
       if (!semi && --this.burst <= 0) { this.burst = Math.round(rnd(D.burst[0], D.burst[1]) * (this.def.cls === 'lmg' ? 1.6 : 1)); this.pauseT = rnd(0.25, 0.7) * (1.3 - D.recoil * 0.5); }
     }
-    // ---- visuals
-    const r = this.op.root; r.position.copy(this.pos); r.rotation.y = this.yaw;
-    this.op.update(dt, { speed: this.speed, crouch: this.wantCrouch ? 1 : 0, aimPitch: this.aimPitch, lean: this.lean, alert: this.alert, moving });
     this.aimHeadT -= dt; if (this.aimHeadT <= 0) { this.aimHeadT = rnd(1.5, 3); this.aimHead = Math.random() < D.head; }
   }
   private aimHead = false; private aimHeadT = 0;
@@ -279,7 +304,9 @@ export class Bot implements Combatant {
     this.recoil += d.recoil[Math.min(3, d.recoil.length - 1)][0] * (1.15 - this.D.recoil) * 0.9;
     const dirs: THREE.Vector3[] = [];
     for (let i = 0; i < d.pellets; i++) { const py = yaw + gauss() * d.pelletSpread * DEG, pp = pitch + gauss() * d.pelletSpread * DEG, cp = Math.cos(pp); dirs.push(new THREE.Vector3(-Math.sin(py) * cp, Math.sin(pp), -Math.cos(py) * cp)); }
-    this.op.fire(); this.match.shoot(this, this.eye(new THREE.Vector3()), dirs, d, this.op.muzzleWorld(), false);
+    const eye = this.eye(new THREE.Vector3()), cy = Math.cos(this.aimYaw), sy = Math.sin(this.aimYaw);
+    const muzzle = new THREE.Vector3(eye.x - sy * 0.75 + cy * 0.14, eye.y - 0.14, eye.z - cy * 0.75 - sy * 0.14);
+    this.match.shoot(this, eye, dirs, d, muzzle, false);
   }
   /** Returns true if this hit killed the bot. */
   takeDamage(amount: number): boolean {
@@ -289,4 +316,3 @@ export class Bot implements Combatant {
     this.health = 0; this.alive = false; this.target = null; this.path = null; return true;
   }
 }
-const POSE0 = { speed: 0, crouch: 0, aimPitch: 0, lean: 0, alert: 0, moving: false };

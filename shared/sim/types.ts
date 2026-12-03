@@ -1,16 +1,19 @@
 import type * as THREE from 'three';
+import type { OperatorDef } from '../operators';
+import type { NadeKind } from './events';
 
 export type Difficulty = 'recruit' | 'regular' | 'veteran' | 'elite';
 export type Personality = 'rusher' | 'anchor' | 'sniper';
 export type ModeId = 'training' | 'tdm' | 'ffa' | 'bomb';
-export interface MatchConfig { mode: ModeId; difficulty: Difficulty; teamSize: number; map: string }
+export interface MatchConfig { mode: ModeId; difficulty: Difficulty; teamSize: number; map: string; /** fill empty places with bots (multiplayer option; always on offline) */ bots?: boolean; /** rounds needed to win in Bomb */ wins?: number }
 
-/** Anything that can shoot and be shot: the player or a bot. */
+/** Anything that can shoot and be shot: a player or a bot. */
 export interface Combatant {
-  id: number; name: string; team: number; isPlayer: boolean;
-  alive: boolean; pos: THREE.Vector3; health: number; armour: number;
+  id: number; name: string; team: number; isBot: boolean; op: OperatorDef;
+  alive: boolean; pos: THREE.Vector3; health: number; armour: number; yaw: number; pitch: number; lean: number;
   kills: number; deaths: number; score: number; headshots: number; damage: number;
-  weaponId: string; crouch: number; speed: number; lightOn: boolean; respawnT: number;
+  weaponId: string; crouch: number; speed: number; lightOn: boolean; respawnT: number; ping: number;
+  gadgets: Partial<Record<NadeKind, number>>; blindUntil: number; lastHurt: number;
   eye(out: THREE.Vector3): THREE.Vector3; chest(out: THREE.Vector3): THREE.Vector3;
 }
 
@@ -23,7 +26,7 @@ export interface DifficultyDef {
   aware: number;      // how quickly they notice things in view
   hearing: number;    // hearing range multiplier
   recoil: number;     // 0..1 how well they control recoil
-  tactic: number;     // 0..1 how often they use cover, flank and work together
+  tactic: number;     // 0..1 how often they use cover, flank, grenades and work together
   head: number;       // chance to aim for the head
   burst: [number, number];
 }

@@ -1,8 +1,8 @@
 // SUBURBAN HOUSE - a two-storey family home with an attached garage, front and back yards.
 // Bomb site A is the garage, bomb site B is the master bedroom upstairs.
 import * as THREE from 'three';
-import type { LevelBuilder } from '../builder';
-import type { MatName } from '../materials';
+import type { LevelBuilder } from '../sim/builder';
+import type { MatName } from '../sim/mats';
 import type { MapDef } from './index';
 
 interface Op { c: number; w: number; bottom?: number; top?: number; kind?: 'win' | 'door' | 'open'; glass?: boolean }
@@ -37,7 +37,6 @@ function build(b: LevelBuilder) {
   const door = (c: number, w = 0.95, top = 2.08): Op => ({ c, w, top, kind: 'door' });
   const arch = (c: number, w: number): Op => ({ c, w, top: 2.25, kind: 'open' });
   const floor = (m: MatName, x0: number, z0: number, x1: number, z1: number, top: number, thick = 0.2) => b.slab(m, x0, top - thick, z0, x1, top, z1);
-  const leaf = (x: number, z: number, rot: number, y = 0) => b.box('doorWood', x, y + 1.02, z, 0.86, 2.04, 0.045, { rotY: rot });
   const chair = (x: number, z: number, rot: number, y = 0) => {
     const c = Math.cos(rot), s = Math.sin(rot), at = (lx: number, lz: number): [number, number] => [x + lx * c + lz * s, z - lx * s + lz * c];
     b.box('cabinet', x, y + 0.45, z, 0.44, 0.05, 0.44, { rotY: rot, collide: false });
@@ -84,7 +83,7 @@ function build(b: LevelBuilder) {
   wallX('plaster', -6, -8, 8, 0, G, -1, [{ c: -5, w: 2.2, top: 2.2, kind: 'door' }, win(1.2, 1.6, 1.1, 2.1), door(6)]);
   wallZ('plaster', -8, -6, 6, 0, G, -1, [win(-3, 1.6), win(3, 1.6)]);
   wallZ('plaster', 8, 1, 6, 0, G, 1, [win(3.5, 1.4)]);
-  wallZ('plaster', 8, -6, 1, 0, 2.7, 0, [door(0)]);                                              // house <-> garage
+  wallZ('plaster', 8, -6, 1, 0, 2.7, 0, [arch(-3.5, 1.6), door(0)]);                              // house <-> garage (with a breakable panel)
   wallX('plasterBlue', 6, -8, 8, F1, U, 1, [win(-4.75, 2.0), win(-0.35, 1.0), win(5, 1.6)]);
   wallX('plaster', -6, -8, 8, F1, U, -1, [win(-5, 1.6), win(0.25, 1.2), win(5, 0.9, 1.3, 2.0)]);
   wallZ('plasterBlue', -8, -6, 6, F1, U, -1, [win(-3, 1.4), win(3, 1.4)]);
@@ -109,7 +108,7 @@ function build(b: LevelBuilder) {
   // ---------------------------------------------------------------- inside walls, upstairs
   const HU = 2.6;
   wallZ('plaster', -1.5, -6, 6, F1, HU, 0, [door(-3.5), door(1.5)]);                              // bedrooms | landing
-  wallX('plaster', 0, -8, -1.5, F1, HU, 0);                                                       // master | kids
+  wallX('plaster', 0, -8, -1.5, F1, HU, 0, [arch(-5, 1.6)]);                                      // master | kids (with a breakable panel)
   wallZ('plaster', 2, 1, 6, F1, HU, 0);                                                           // stairwell | bedroom 3
   wallX('plaster', 1, 2, 8, F1, HU, 0, [door(5)]);                                                // corridor | bedroom 3
   wallX('plaster', -1, 2, 8, F1, HU, 0, [door(3.2, 0.9)]);                                        // corridor | bathroom
@@ -130,9 +129,14 @@ function build(b: LevelBuilder) {
   for (const z of [6.3, -6.3]) b.box('trim', 0, 5.52, z * 1.045, 17.3, 0.12, 0.14, { collide: false });       // gutters
   b.box('trim', -0.35, 2.55, 6.85, 2.6, 0.1, 1.5); for (const x of [-1.5, 0.8]) b.box('trim', x, 1.25, 7.5, 0.12, 2.5, 0.12);  // porch
 
-  // ---------------------------------------------------------------- door leaves (standing open for now)
-  leaf(-0.35 + 0.5, 6.42, 1.35); leaf(-0.9, -1.4, 1.5); leaf(6.42, -0.6, 0.2); leaf(2.4, 4.9, 0.2); leaf(8.4, -0.44, 0.15); leaf(12.06, -6.4, 0.25); leaf(6.42, -6.42, 0.3);
-  leaf(-1.92, -3.96, 0.2, F1); leaf(-1.92, 1.04, 0.2, F1); leaf(4.56, 1.42, 0.2, F1); leaf(2.78, -1.42, -0.2, F1);
+  // ---------------------------------------------------------------- doors (open, close, kick) and things that can be smashed
+  const Zr = -PI / 2;
+  b.door(-0.875, 0, 6, 0, 1, 1.05); b.door(-0.9, 0, -1, 0, 1, 1.0); b.door(5.525, 0, -1, 0, 1, 0.95); b.door(4, 0, -4.475, Zr, 1, 0.95); b.door(2, 0, 4.825, Zr, 1, 0.95); b.door(8, 0, -0.475, Zr, 1, 0.95);
+  b.door(12.025, 0, -6, 0, 1, 0.95); b.door(5.525, 0, -6, 0, 1, 0.95);
+  b.door(-1.5, F1, -3.975, Zr, 1, 0.95); b.door(-1.5, F1, 1.025, Zr, 1, 0.95); b.door(4.525, F1, 1, 0, 1, 0.95); b.door(2.75, F1, -1, 0, 1, 0.9);
+  b.breakable('planks', -5, 1.1, -6, 2.2, 2.2, 0.07, 0, 240);                 // boarded-up patio door
+  b.breakable('plywood', 8, 1.1, -3.5, 1.6, 2.2, 0.1, Zr, 200);               // thin panel between laundry and garage
+  b.breakable('plywood', -5, F1 + 1.1, 0, 1.6, 2.2, 0.1, 0, 200);             // thin panel between the two bedrooms
 
   // ---------------------------------------------------------------- lighting
   lamp(-4.75, 3); lamp(-4.75, -3); lamp(1.2, -3.5, false, { color: 0xf4f6ff }); lamp(-0.35, 3.4); lamp(5, 0, false, { flicker: true, intensity: 8 }); lamp(5, 3.5); lamp(6, -3.5, false, { color: 0xf4f6ff, intensity: 7 });

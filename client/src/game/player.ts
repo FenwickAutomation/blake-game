@@ -21,7 +21,7 @@ export class Player {
   recoilPitch = 0; recoilYaw = 0; shake = 0;
   bobPhase = 0; moveAmount = 0; landKick = 0;
   health = 100; armour = 100;
-  vaulting = false; weaponSpeed = 1; canVault = false;
+  vaulting = false; weaponSpeed = 1; canVault = false; opSpeed = 1; recoilMult = 1;
   private vault: { from: THREE.Vector3; to: THREE.Vector3; apex: number; t: number; dur: number; crouchAfter: boolean } | null = null;
   private vaultCheck = 0;
   onDamage: (amount: number, from: THREE.Vector3 | null) => void = () => {};
@@ -78,7 +78,7 @@ export class Player {
 
     // ---- move ----
     const maxSpeed = (this.sprinting ? SPEED.sprint : this.crouch > 0.5 ? SPEED.crouch : this.walking ? SPEED.walk : SPEED.run)
-      * THREE.MathUtils.lerp(1, 0.62, this.adsAmount) * (Math.abs(this.lean) > 0.3 ? 0.8 : 1) * this.weaponSpeed;
+      * THREE.MathUtils.lerp(1, 0.62, this.adsAmount) * (Math.abs(this.lean) > 0.3 ? 0.8 : 1) * this.weaponSpeed * this.opSpeed;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     _wish.set(str * cos - fwd * sin, 0, -str * sin - fwd * cos);
     if (_wish.lengthSq() > 1) _wish.normalize();
@@ -158,6 +158,8 @@ export class Player {
     } else this.leanOffset = 0;
   }
 
+  /** Look around without moving (used during the pre-round countdown). */
+  lookOnly(input: Input) { const sens = settings.sensitivity * 0.00038; this.yaw -= input.mouseDX * sens; this.pitch = THREE.MathUtils.clamp(this.pitch - input.mouseDY * sens * (settings.invertY ? -1 : 1), -1.5, 1.5); this.vel.set(0, 0, 0); this.moveAmount = 0; this.eye.set(this.pos.x, this.pos.y + this.height - EYE_DROP, this.pos.z); }
   takeDamage(amount: number, from: THREE.Vector3 | null, ignoreArmour = false) {
     if (this.health <= 0) return;
     if (!ignoreArmour && this.armour > 0) { const soak = Math.min(this.armour, amount * 0.45); this.armour -= soak; amount -= soak; }
@@ -231,6 +233,7 @@ export class Player {
       },
     });
     p.set(_seg.start.x, _seg.start.y - RADIUS, _seg.start.z);
+    level.pushOut(p, RADIUS, h); // doors and barricades
     return ground;
   }
 
