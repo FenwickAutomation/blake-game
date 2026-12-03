@@ -18,10 +18,10 @@ let LIGHT: { value: THREE.Vector2 } = { value: new THREE.Vector2(1, 0) };
 function mat(color: number, rough = 0.9, metal = 0, emissive = 0) {
   return patchBake(new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, emissive: emissive ? color : 0, emissiveIntensity: emissive }), LIGHT) as THREE.MeshStandardMaterial;
 }
-const rb = (w: number, h: number, d: number, r = 0.02) => new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
+const rb = (w: number, h: number, d: number, r = 0.02) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2.01, h / 2.01, d / 2.01));
 /** Capsule stretched between two points. */
 function limb(a: THREE.Vector3, b: THREE.Vector3, r: number) {
-  const len = a.distanceTo(b), g = new THREE.CapsuleGeometry(r, Math.max(0.01, len), 3, 10);
+  const len = a.distanceTo(b), g = new THREE.CapsuleGeometry(r, Math.max(0.01, len), 2, 8);
   const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
   g.applyMatrix4(new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q, new THREE.Vector3(1, 1, 1)));
   return g;
@@ -73,10 +73,10 @@ export class Operator {
     if (P.pack) spine.put(at(rb(0.28, 0.34, 0.12, 0.04), 0, 0.3, 0.17), gear).put(at(rb(0.2, 0.1, 0.06, 0.02), 0, 0.2, 0.25), vest);
     if (od.armour >= 120) spine.put(at(rb(0.2, 0.1, 0.06, 0.02), 0, 0.5, -0.13), vest).put(at(rb(0.12, 0.14, 0.05, 0.02), -0.2, 0.33, 0.0), vest).put(at(rb(0.12, 0.14, 0.05, 0.02), 0.2, 0.33, 0.0), vest);
     // shoulders (fixed to the torso) with team patches
-    for (const sx of [-1, 1]) spine.put(at(new THREE.SphereGeometry(0.08, 12, 10), sx * 0.185, 0.44, 0), cloth).put(at(rb(0.012, 0.07, 0.08, 0.004), sx * 0.262, 0.42, 0), accent);
+    for (const sx of [-1, 1]) spine.put(at(new THREE.SphereGeometry(0.08, 8, 6), sx * 0.185, 0.44, 0), cloth).put(at(rb(0.012, 0.07, 0.08, 0.004), sx * 0.262, 0.42, 0), accent);
     // head + helmet + goggles + comms
     head.position.set(0, 0.56, 0); spine.add(head);
-    head.put(at(new THREE.SphereGeometry(0.105, 16, 12), 0, 0.09, 0), mat(0x1c1d20, 0.95)).put(at(new THREE.SphereGeometry(0.125, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.56), 0, 0.105, 0.005), helm)
+    head.put(at(new THREE.SphereGeometry(0.105, 12, 8), 0, 0.09, 0), mat(0x1c1d20, 0.95)).put(at(new THREE.SphereGeometry(0.125, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56), 0, 0.105, 0.005), helm)
       .put(at(P.visor ? rb(0.21, 0.11, 0.05, 0.02) : rb(0.2, 0.055, 0.07, 0.025), 0, P.visor ? 0.085 : 0.105, P.visor ? -0.098 : -0.085), glass).put(at(rb(0.262, 0.03, 0.262, 0.012), 0, 0.085, 0.005), pad).put(at(rb(0.255, 0.018, 0.02, 0.006), 0, 0.2, -0.045), accent)
       .put(at(rb(0.05, 0.09, 0.08, 0.02), -0.118, 0.07, 0.01), pad).put(at(rb(0.05, 0.09, 0.08, 0.02), 0.118, 0.07, 0.01), pad).put(at(rb(0.06, 0.05, 0.05, 0.015), 0, 0.225, -0.02), pad);
     if (P.nvg) head.put(at(rb(0.09, 0.05, 0.07, 0.015), 0, 0.2, -0.1), pad); // NVG mount
@@ -84,8 +84,8 @@ export class Operator {
     aim.position.set(0, 0.44, 0); spine.add(aim);
     const hand = weapon.slot === 'secondary';
     const grip = hand ? V(0.04, -0.03, -0.46) : V(0.13, -0.15, -0.27), fore = hand ? V(0.0, -0.05, -0.45) : V(0.1, -0.11, -0.56);
-    aim.put(limb(V(0.185, 0, 0), V(0.22, -0.24, -0.05), 0.06), cloth).put(limb(V(0.22, -0.24, -0.05), grip, 0.05), cloth).put(at(new THREE.SphereGeometry(0.052, 10, 8), grip.x, grip.y, grip.z), glove)
-      .put(limb(V(-0.185, 0, 0), V(-0.17, -0.2, -0.2), 0.06), cloth).put(limb(V(-0.17, -0.2, -0.2), fore, 0.05), cloth).put(at(new THREE.SphereGeometry(0.052, 10, 8), fore.x, fore.y, fore.z), glove);
+    aim.put(limb(V(0.185, 0, 0), V(0.22, -0.24, -0.05), 0.06), cloth).put(limb(V(0.22, -0.24, -0.05), grip, 0.05), cloth).put(at(new THREE.SphereGeometry(0.052, 8, 6), grip.x, grip.y, grip.z), glove)
+      .put(limb(V(-0.185, 0, 0), V(-0.17, -0.2, -0.2), 0.06), cloth).put(limb(V(-0.17, -0.2, -0.2), fore, 0.05), cloth).put(at(new THREE.SphereGeometry(0.052, 8, 6), fore.x, fore.y, fore.z), glove);
     const rig = buildWeapon(weapon, att, 'red', false); this.gun = rig.root;
     rig.root.position.set(grip.x, grip.y + 0.09, grip.z + (hand ? 0 : 0.06)); aim.add(rig.root); this.muzzle = rig.muzzle;
     rig.root.traverse((n) => { const m = n as THREE.Mesh; if (m.isMesh) { m.castShadow = false; m.frustumCulled = true; } });

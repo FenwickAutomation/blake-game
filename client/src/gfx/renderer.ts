@@ -66,7 +66,7 @@ export class Gfx {
   /** (Re)build the post-processing chain for the current graphics options. */
   applyQuality() {
     const q = settings.gfx, r = this.renderer, cam = this.camera;
-    r.setPixelRatio(Math.min(2, Math.min(devicePixelRatio || 1, 2) * q.renderScale));
+    this.dyn = 1; r.setPixelRatio(this.basePR());
     this.composer?.dispose();
     const c = this.composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
     c.addPass(new RenderPass(this.scene, cam));
@@ -130,5 +130,16 @@ export class Gfx {
     }
     this.lastYaw = this.camera.rotation.y; this.lastPitch = this.camera.rotation.x;
   }
-  render(dt: number) { this.composer.render(dt); }
+  // ---- dynamic resolution: if the frame rate drops, draw fewer pixels until it recovers
+  private dyn = 1; private dynCap = 1; private winT = 0; private winN = 0; private bad = 0; private good = 0; private goodNeed = 8; private raisedAt = -99;
+  private basePR() { return Math.min(2, Math.min(devicePixelRatio || 1, 2) * settings.gfx.renderScale); }
+  private setDyn(v: number) { this.dyn = v; this.renderer.setPixelRatio(Math.max(0.5, this.basePR() * v)); this.composer.setSize(innerWidth, innerHeight, false); }
+  private adapt() {
+    const now = performance.now(); if (!this.winT || now - this.winT > 4000) { this.winT = now; this.winN = 0; return; } // first frame, or the tab was in the background
+    this.winN++; const el = now - this.winT; if (el < 1000) return;
+    const fps = this.winN * 1000 / el; this.winT = now; this.winN = 0;
+    if (fps < 47) { this.good = 0; if (++this.bad >= 2 && this.dyn > 0.65) { if (now - this.raisedAt < 6000) this.goodNeed = Math.min(120, this.goodNeed * 2); /* the last step up was too much: wait longer next time */ this.setDyn(Math.max(0.65, this.dyn - (fps < 32 ? 0.2 : 0.1))); this.bad = 0; } }
+    else { this.bad = 0; if (fps > 56 && this.dyn < 1 && ++this.good >= this.goodNeed) { this.good = 0; this.raisedAt = now; this.setDyn(Math.min(1, this.dyn + 0.1)); } }
+  }
+  render(dt: number) { this.composer.render(dt); this.adapt(); }
 }

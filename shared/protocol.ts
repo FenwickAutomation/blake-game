@@ -1,7 +1,7 @@
 // Shared between client and server. Network message shapes live here.
 import type { Ev, MatchState, NadeKind, V3 } from './sim/events';
 import type { MatchConfig } from './sim/types';
-export const GAME_VERSION = '0.9.0';
+export const GAME_VERSION = '0.9.1';
 export const WS_PATH = '/ws';
 export const SNAP_HZ = 15, TICK_HZ = 30;
 

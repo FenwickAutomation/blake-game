@@ -212,7 +212,7 @@ export class Game {
       const evs = s.update(dt); me = this.me(); const st = s.state;
       for (const e of evs) this.apply(e);
       if (this.pendingSpawn) { this.pendingSpawn = false; this.readyPlayer(); }
-      this.actors.sync(st.actors, s.myId, me ? me.team : 0, isFfa(st), dt, s.online ? 14 : 0);
+      this.actors.sync(st.actors, s.myId, me ? me.team : 0, isFfa(st), dt, s.online ? 14 : 0, cam.position);
       if (st.ended && !this.endShown && me) { this.endShown = true; const r = resultFor(st, me); this.onMatchEnd(r, { kills: me.k, deaths: me.d, headshots: this.matchHead, shots: this.matchShots, hits: this.matchHits, win: r.win, mode: st.mode, score: me.score, seconds: Math.round(time - this.startT), weaponKills: this.weaponKills, online: s.online }); }
       const setup = st.phase === 'prep' && st.mode === 'bomb' && !!me && me.team !== st.attackTeam; // defenders are free to move and fortify
       frozen = (st.frozen && !setup) || !!st.ended; noFire = st.frozen; dead = me ? !me.alive : true;

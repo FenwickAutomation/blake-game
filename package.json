@@ -1,6 +1,6 @@
 {
   "name": "lewis-siege",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "private": true,
   "type": "module",
   "description": "LEWIS SIEGE - tactical browser shooter",
