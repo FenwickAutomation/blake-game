@@ -109,6 +109,11 @@ export class Hud {
     const row = document.createElement('div'); row.className = big ? 'big' : ''; row.innerHTML = text; box.appendChild(row); while (box.children.length > 4) box.firstChild!.remove();
     setTimeout(() => row.classList.add('out'), big ? 2200 : 1500); setTimeout(() => row.remove(), big ? 2700 : 2000);
   }
+  /** Operator ability readout (name, key and cooldown). */
+  ability(name: string, key: string, cd: number, on: boolean) {
+    let box = document.getElementById('ability'); if (!box) { box = document.createElement('div'); box.id = 'ability'; $('hud').appendChild(box); }
+    const html = name ? `<kbd>${key}</kbd>${name}<span>${on ? 'ACTIVE' : cd > 0 ? cd + 's' : 'READY'}</span>` : ''; if (this.last.abil !== html) { this.last.abil = html; box.innerHTML = html; box.className = !name ? '' : 'show' + (cd > 0 && !on ? ' cd' : ''); }
+  }
   /** Text chat box. Returns the element so the game can read what was typed. */
   chatBox(open: boolean): HTMLInputElement {
     let inp = document.getElementById('chat-in') as HTMLInputElement | null;

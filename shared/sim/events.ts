@@ -21,12 +21,13 @@ export type Ev =
   | { t: 'nade'; id: number; kind: NadeKind; p: V3; v: V3 }
   | { t: 'nadeEnd'; id: number }
   | { t: 'melee'; id: number }
+  | { t: 'abil'; id: number; op: string; p: V3 }
   | { t: 'ping'; team: number; by: number; p: V3; kind: string };
 
 export interface ActorState {
   id: number; name: string; team: number; bot: boolean; alive: boolean; op: string; weapon: string;
   x: number; y: number; z: number; yaw: number; pitch: number; crouch: number; lean: number; speed: number; alert: number;
-  hp: number; armour: number; k: number; d: number; a: number; score: number; ping: number; light: boolean; prot: boolean;
+  hp: number; armour: number; k: number; d: number; a: number; score: number; ping: number; light: boolean; prot: boolean; /** seconds until the ability is ready, and whether a speed boost is active */ cd: number; boost: boolean;
 }
 export interface BombState { planted: boolean; p: V3; timer: number; progress: number; action: '' | 'plant' | 'defuse'; by: number }
 export interface MatchState {

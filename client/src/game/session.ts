@@ -19,6 +19,7 @@ export interface Session {
   interact(action: 'plant' | 'defuse'): void;
   useDoor(): void;
   barricade(): void;
+  ability(origin: THREE.Vector3, dir: THREE.Vector3): void;
   throwNade(kind: NadeKind, origin: THREE.Vector3, dir: THREE.Vector3): void;
   ping(p: THREE.Vector3, kind: string): void;
   setMe(weaponId: string, light: boolean): void;
@@ -39,6 +40,7 @@ export class OfflineSession implements Session {
   interact(a: 'plant' | 'defuse') { this.match.interact(this.me, a); }
   useDoor() { this.match.useDoor(this.me); }
   barricade() { this.match.barricade(this.me); }
+  ability(origin: THREE.Vector3, dir: THREE.Vector3) { this.match.ability(this.me, origin, dir); }
   throwNade(kind: NadeKind, origin: THREE.Vector3, dir: THREE.Vector3) { this.match.throwNade(this.me, kind, origin, dir); }
   ping(p: THREE.Vector3, kind: string) { this.match.ping(this.me, p, kind); }
   setMe(weaponId: string, light: boolean) { this.me.weaponId = weaponId; this.me.lightOn = light; }
@@ -73,6 +75,7 @@ export class NetSession implements Session {
   interact(a: 'plant' | 'defuse') { this.net.send({ t: 'act', a }); }
   useDoor() { this.net.send({ t: 'door' }); }
   barricade() { this.net.send({ t: 'act', a: 'barricade' }); }
+  ability(origin: THREE.Vector3, dir: THREE.Vector3) { this.net.send({ t: 'abil', o: a3(origin), d: a3(dir) }); }
   throwNade(kind: NadeKind, origin: THREE.Vector3, dir: THREE.Vector3) { this.net.send({ t: 'nade', kind, o: a3(origin), d: a3(dir) }); }
   ping(p: THREE.Vector3, kind: string) { this.net.send({ t: 'mark', p: a3(p), kind }); }
   setMe(weaponId: string, light: boolean) { this.weaponId = weaponId; this.light = light; }

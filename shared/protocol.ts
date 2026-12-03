@@ -26,7 +26,8 @@ export type ClientMsg =
   | { t: 'door' }
   | { t: 'nade'; kind: NadeKind; o: V3; d: V3 }
   | { t: 'mark'; p: V3; kind: string }
-  | { t: 'chat'; text: string };
+  | { t: 'chat'; text: string }
+  | { t: 'abil'; o: V3; d: V3 };
 
 export type ServerMsg =
   | { t: 'hello'; version: string; online: number }

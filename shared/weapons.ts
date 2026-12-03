@@ -13,9 +13,11 @@ export interface WeaponDef {
   /** Per-shot view kick in degrees [up, right]. The last entries repeat. */
   recoil: [number, number][];
   optics: OpticId[]; suppressor: boolean; grip: boolean;
+  /** Set on signature weapons: the operator who carries it. */
+  sig?: string;
 }
 export interface Attachments { optic: OpticId; suppressor: boolean; grip: boolean; laser: boolean }
-export interface Loadout { primary: string; secondary: string; att: Record<string, Attachments>; laserColor: LaserColor; /** chosen attacker and defender operators */ atk: string; def: string; skin: string; uniform: string }
+export interface Loadout { primary: string; secondary: string; att: Record<string, Attachments>; laserColor: LaserColor; /** chosen attacker and defender operators */ atk: string; def: string; skin: string; uniform: string; /** carry your operator's signature weapon in matches */ useSig: boolean }
 
 export const OPTICS: Record<OpticId, { name: string; zoom: number }> = {
   iron: { name: 'Iron sights', zoom: 1.15 }, reddot: { name: 'Red dot', zoom: 1.3 }, holo: { name: 'Holographic', zoom: 1.3 },
@@ -85,7 +87,17 @@ export const WEAPONS: Record<string, WeaponDef> = {
     rpm: 1100, action: 'auto', mag: 20, reserve: 100, damage: 22, falloffStart: 10, falloffEnd: 24, minDamageMult: 0.5, penetration: 0.5, reloadTime: 1.8, adsTime: 0.14, drawTime: 0.32, moveSpeed: 1.05,
     hipSpread: 1.8, adsSpread: 0.2, moveSpread: 1, recoil: pattern(1.5, 0.95, 0.75, 6), optics: ['iron', 'reddot'], suppressor: true, grip: false },
 };
-export const PRIMARIES = Object.values(WEAPONS).filter((w) => w.slot === 'primary');
+// Signature weapons: one per operator, each a tuned version of a standard weapon.
+const sig = (from: string, op: string, id: string, name: string, role: string, desc: string, o: Partial<WeaponDef>) => { WEAPONS[id] = { ...WEAPONS[from], id, name, role, desc, sig: op, ...o }; };
+sig('shotgun', 'havoc', 'sg_havoc', 'RAMROD-12', 'Breaching shotgun', 'HAVOC only. Eight shells and a tighter, harder-hitting spread.', { mag: 8, reserve: 40, pellets: 9, damage: 16, pelletSpread: 2.3, rpm: 84 });
+sig('smg', 'swift', 'smg_swift', 'WASP-45', 'Sprint SMG', 'SWIFT only. The fastest-firing gun in the game, quick to raise.', { rpm: 1080, damage: 22, mag: 33, adsTime: 0.12, moveSpeed: 1.07 });
+sig('ar', 'cinder', 'ar_cinder', 'EMBER AK', 'Heavy assault rifle', 'CINDER only. Slower fire, but every round hits harder.', { rpm: 640, damage: 41, penetration: 1.3, recoil: pattern(1.5, 0.66, 0.5, 10) });
+sig('ar', 'patch', 'ar_patch', 'MERCY G36', 'Light assault rifle', 'PATCH only. Very little recoil and a 36-round magazine.', { rpm: 720, damage: 32, mag: 36, reserve: 180, recoil: pattern(0.95, 0.42, 0.3, 11) });
+sig('lmg', 'bulwark', 'lmg_bulwark', 'BASTION PKP', 'Heavy machine gun', 'BULWARK only. 120 rounds that punch through cover.', { mag: 120, reserve: 240, damage: 42, rpm: 640, penetration: 1.7 });
+sig('smg', 'shade', 'smg_shade', 'WHISPER SD', 'Silenced SMG', 'SHADE only. Hits harder than other SMGs and stays accurate on the move.', { rpm: 800, damage: 28, moveSpread: 0.7, falloffStart: 16, falloffEnd: 34 });
+sig('dmr', 'keeper', 'dmr_keeper', 'WARDEN M14', 'Battle rifle', 'KEEPER only. A 20-round marksman rifle that fires faster.', { rpm: 400, mag: 20, reserve: 100, damage: 54 });
+sig('ar', 'ironside', 'ar_ironside', 'ANVIL SCAR', 'Battle rifle', 'IRONSIDE only. Slow, heavy rounds that drop targets in three hits.', { rpm: 580, damage: 46, mag: 25, reserve: 175, penetration: 1.5, recoil: pattern(1.6, 0.72, 0.45, 9) });
+export const PRIMARIES = Object.values(WEAPONS).filter((w) => w.slot === 'primary' && !w.sig);
 export const SECONDARIES = Object.values(WEAPONS).filter((w) => w.slot === 'secondary');
 
 export function defaultAttachments(w: WeaponDef): Attachments {
@@ -94,12 +106,12 @@ export function defaultAttachments(w: WeaponDef): Attachments {
 export function defaultLoadout(): Loadout {
   const att: Record<string, Attachments> = {};
   for (const w of Object.values(WEAPONS)) att[w.id] = defaultAttachments(w);
-  return { primary: 'ar', secondary: 'pistol', att, laserColor: 'red', atk: 'cinder', def: 'bulwark', skin: 'standard', uniform: 'standard' };
+  return { primary: 'ar', secondary: 'pistol', att, laserColor: 'red', atk: 'cinder', def: 'bulwark', skin: 'standard', uniform: 'standard', useSig: true };
 }
 /** Make sure a saved loadout only contains things that exist. */
 export function sanitizeLoadout(raw: Partial<Loadout> | null | undefined): Loadout {
   const d = defaultLoadout(); if (!raw) return d;
-  if (raw.primary && WEAPONS[raw.primary]?.slot === 'primary') d.primary = raw.primary;
+  if (raw.primary && WEAPONS[raw.primary]?.slot === 'primary' && !WEAPONS[raw.primary].sig) d.primary = raw.primary; if (raw.useSig === false) d.useSig = false;
   if (raw.secondary && WEAPONS[raw.secondary]?.slot === 'secondary') d.secondary = raw.secondary;
   if (raw.laserColor && LASER_HEX[raw.laserColor]) d.laserColor = raw.laserColor;
   if (typeof raw.atk === 'string') d.atk = raw.atk; if (typeof raw.def === 'string') d.def = raw.def; if (typeof raw.skin === 'string' && SKINS[raw.skin]) d.skin = raw.skin; if (typeof raw.uniform === 'string' && UNIFORMS[raw.uniform]) d.uniform = raw.uniform;

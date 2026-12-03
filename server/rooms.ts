@@ -13,7 +13,7 @@ import type { V3 } from '../shared/sim/events';
 const V = (a: V3) => new THREE.Vector3(a[0], a[1], a[2]);
 const num = (v: unknown, lo: number, hi: number, d = 0) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d);
 const vec = (a: unknown): a is V3 => Array.isArray(a) && a.length === 3 && a.every((x) => typeof x === 'number' && isFinite(x) && Math.abs(x) < 1e4);
-const MAX_SPEED = 7.4;
+const MAX_SPEED = 9.4;
 
 /** A connected player's body as the server sees it. Movement comes from the player but is checked here. */
 class ServerBody implements HumanBody {
@@ -110,6 +110,7 @@ export class Room {
       }
       case 'melee': if (match && h && h.alive && !match.frozen && vec(m.o) && vec(m.d)) { const o = V(m.o); if (o.distanceTo(c.body.eye) > 1.6) o.copy(c.body.eye); match.melee(h, o, V(m.d).normalize()); } break;
       case 'act': if (match && h && (m.a === 'plant' || m.a === 'defuse')) match.interact(h, m.a); else if (match && h && m.a === 'barricade') match.barricade(h); break;
+      case 'abil': if (match && h && h.alive && vec(m.o) && vec(m.d)) { const o = V(m.o); if (o.distanceTo(c.body.eye) > 1.6) o.copy(c.body.eye); match.ability(h, o, V(m.d).normalize()); } break;
       case 'door': if (match && h && h.alive && !match.frozen) match.useDoor(h); break;
       case 'nade': { const now = Date.now(); if (match && h && h.alive && vec(m.o) && vec(m.d) && now - c.lastNade > 500) { c.lastNade = now; const o = V(m.o); if (o.distanceTo(c.body.eye) > 1.6) o.copy(c.body.eye); match.throwNade(h, m.kind, o, V(m.d).normalize()); } break; }
       case 'mark': if (match && h && h.alive && vec(m.p)) match.ping(h, V(m.p), m.kind === 'enemy' ? 'enemy' : 'here'); break;

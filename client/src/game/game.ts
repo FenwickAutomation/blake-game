@@ -54,10 +54,13 @@ export class Game {
   get weapon() { return this.weapons[this.cur]; }
   private me(): ActorState | null { const s = this.session; return s ? s.state.actors.find((a) => a.id === s.myId) ?? null : null; }
 
+  /** In a match you carry your operator's signature weapon (unless switched off on the Operators screen). */
+  private primaryId() { const op = this.session ? this.opDef() : null; return op && loadout.useSig && WEAPONS[op.weapon] ? op.weapon : loadout.primary; }
+  private wantKey() { const pr = this.primaryId(); return `${pr}|${loadout.secondary}|${JSON.stringify(loadout.att[pr])}|${JSON.stringify(loadout.att[loadout.secondary])}|${loadout.laserColor}|${loadout.skin}|${loadout.uniform}`; }
   /** (Re)create both weapons from the saved loadout. */
   buildWeapons() {
     for (const w of this.weapons) w.dispose();
-    this.weapons = [loadout.primary, loadout.secondary].map((id) => {
+    this.weapons = [this.primaryId(), loadout.secondary].map((id) => {
       const w = new Weapon(WEAPONS[id], loadout.att[id], loadout.laserColor, this.gfx.camera, this.audio, this.gfx.flashShadow, loadout.skin, loadout.uniform);
       w.onShot = (s) => this.shoot(w, s);
       w.onCasing = (p, v, kind) => this.fx.casing(p, v, this.level, kind);
@@ -81,7 +84,7 @@ export class Game {
   setVisible(v: boolean) { this.visible = v; for (const w of this.weapons) w.setVisible(false); if (v) this.weapon.draw(); else this.fx.laser(null); }
   respawn() {
     this.player.spawn(this.level.data.spawn.pos, this.level.data.spawn.yaw);
-    const want = `${loadout.primary}|${loadout.secondary}|${JSON.stringify(loadout.att[loadout.primary])}|${JSON.stringify(loadout.att[loadout.secondary])}|${loadout.laserColor}|${loadout.skin}|${loadout.uniform}`;
+    const want = this.wantKey();
     if (want !== this.built) { this.built = want; this.buildWeapons(); } else this.readyWeapons();
     this.resetCourse(); this.fx.clear(); this.hud.clearFeed(); this.shots = this.hits = this.headshots = 0; this.deadTimer = 0;
   }
@@ -90,7 +93,8 @@ export class Game {
   private opDef() { const me = this.me(); return me ? OPERATORS[me.op] ?? OPERATORS.cinder : opFor(loadout.atk, 'atk'); }
   /** Called whenever the local player (re)spawns in a match. */
   private readyPlayer() {
-    const op = this.opDef(); this.player.opSpeed = op.speed; this.player.recoilMult = op.perk === 'steady' ? 0.85 : 1; this.readyWeapons(); this.killerId = -1;
+    const op = this.opDef(); this.player.opSpeed = op.speed; this.player.recoilMult = op.perk === 'steady' ? 0.85 : 1; this.killerId = -1;
+    const want = this.wantKey(); if (want !== this.built) { this.built = want; this.buildWeapons(); } this.readyWeapons();
     const g = this.session?.gadgets() ?? {}; this.gadget = NADE_ORDER.find((k) => (g[k] ?? 0) > 0) ?? 'frag';
   }
   private resetCourse() { this.course = { running: false, time: 0, done: false, doneTimer: 0 }; for (const t of this.targets) t.reset(); }
@@ -178,6 +182,7 @@ export class Game {
       }
       case 'nadeEnd': { const n = this.nades.get(e.id); if (n) { this.gfx.scene.remove(n.mesh); this.nades.delete(e.id); } break; }
       case 'melee': if (e.id !== myId) { const p = this.actors.pos(e.id); if (p && cam.position.distanceTo(p) < 12) audio.melee(true); } else audio.melee(true); break;
+      case 'abil': { const od = OPERATORS[e.op]; if (!od) break; if (e.id === myId) { hud.popup(od.ability.name, true); audio.ui('start'); if (e.op === 'ironside') for (const w of this.weapons) w.refill(1.5); } else { const p = V(e.p); if (cam.position.distanceTo(p) < 14) audio.cloth(); } break; }
       case 'ping': { const me = this.me(); if (me && e.team === me.team) { this.pings.push({ pos: V(e.p), label: e.kind === 'enemy' ? 'ENEMY' : 'PING', until: this.time + 7 }); audio.ui('hover'); } break; }
     }
   }
@@ -218,6 +223,7 @@ export class Game {
     if (dead && !this.wasDead && s) { for (const w of this.weapons) w.setVisible(false); this.deathEye.copy(cam.position); this.deathT = 0; }
     if (!dead && this.wasDead) this.hud.killedBy('', '', 0);
     this.wasDead = dead;
+    if (s && me) { const od = OPERATORS[me.op]; if (od) { p.opSpeed = od.speed * (me.boost ? 1.3 : 1); this.hud.ability(od.ability.name, keyName(settings.binds.ability), me.cd, me.boost); } } else this.hud.ability('', '', 0, false);
     if (this.chatOpen) active = false;
     else if (s?.online && this.input.locked && this.input.hit('chat')) this.openChat();
     // feedback: heartbeat and drained colour when badly hurt, last-seconds ticking, last player standing
@@ -240,6 +246,7 @@ export class Game {
       else if (!act && doorNear < 0 && brkNear >= 0 && this.input.held('interact')) { this.buildT += dt; if (this.buildT >= 1.4) { this.buildT = -1.2; if (s) s.barricade(); else this.level.repairBreakable(brkNear); } }
       else if (this.buildT > 0 || !this.input.held('interact')) this.buildT = 0;
       this.gadgets(dt, s);
+      if (s && me && this.input.hit('ability')) { if (me.cd > 0) this.audio.ui('back'); else { const o = cam.getWorldPosition(new THREE.Vector3()), d = cam.getWorldDirection(new THREE.Vector3()); s.ability(o, d); } }
       if (s && this.input.hit('ping')) this.doPing(s);
     } else if (lookOnly) p.lookOnly(this.input);
     if (this.pending >= 0 && this.weapon.raise <= 0) { this.weapon.setVisible(false); this.cur = this.pending; this.pending = -1; this.weapon.draw(); }

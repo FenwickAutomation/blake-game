@@ -85,7 +85,8 @@ export class Match {
   private setOperator(c: Combatant) {
     const side = this.sideOf(c);
     if (c.isBot) { const list = side === 'atk' ? ATTACKERS : DEFENDERS; c.op = list[(c.id * 7 + this.round) % list.length]; } else { const h = c as Human; c.op = opFor(side === 'atk' ? h.atk : h.def, side); }
-    c.gadgets = { ...c.op.gadgets };
+    c.gadgets = { ...c.op.gadgets }; this.abilReady.set(c.id, this.time + 4); this.boost.delete(c.id);
+    if (c.isBot && Math.random() < 0.6 && WEAPONS[c.op.weapon]) (c as Bot).setWeapon(c.op.weapon);
   }
 
   // ------------------------------------------------------------------ spawning
@@ -216,6 +217,39 @@ export class Match {
   /** Use whatever is in front: currently doors. */
   useDoor(c: Combatant): boolean { const i = this.world.doorNear(c.pos); if (i < 0) return false; this.world.useDoor(i, c.pos); this.sound(c.pos, 8, c); return true; }
 
+  // ------------------------------------------------------------------ operator abilities
+  private abilReady = new Map<number, number>(); private boost = new Map<number, number>(); private botAbilT = 0;
+  cooldown(c: Combatant) { return Math.max(0, (this.abilReady.get(c.id) ?? 0) - this.time); }
+  boosted(c: Combatant) { return (this.boost.get(c.id) ?? 0) > this.time; }
+  /** Use the operator's special ability. Returns true if it went off. */
+  ability(c: Combatant, origin: THREE.Vector3, dir: THREE.Vector3): boolean {
+    if (!c.alive || this.frozen || this.phase === 'over' || this.cooldown(c) > 0) return false;
+    const id = c.op.id, mates = this.all.filter((o) => o.alive && o.team === c.team && o.pos.distanceTo(c.pos) < 7.5);
+    switch (id) {
+      case 'havoc': { const h = this.world.raycast(origin, dir, 4.5); if (!h) return false; this.world.blast(h.point, 2.4); this.out.push({ t: 'explode', p: v3(h.point), kind: 'breach' }); this.sound(h.point, 60, c);
+        for (const o of this.all) if (o.alive && this.enemies(c, o) && o.pos.distanceTo(h.point) < 5) { if (o.isBot) { o.blindUntil = Math.max(o.blindUntil, this.time + 2.5); (o as Bot).onBlinded(); } this.hurt(o, 15, c, false, h.point, 'breach'); } break; }
+      case 'swift': this.boost.set(c.id, this.time + 6); break;
+      case 'cinder': { const g = c.gadgets.frag ?? 0; c.gadgets.frag = g + 3; const right = new THREE.Vector3(-dir.z, 0, dir.x).normalize(); for (const k of [-0.16, 0, 0.16]) this.throwNade(c, 'frag', origin, dir.clone().addScaledVector(right, k).normalize()); c.gadgets.frag = g; break; }
+      case 'patch': for (const o of mates) { if (o === c) o.health = Math.min(100, o.health + 60); else o.health = Math.min(100, o.health + 40); } break;
+      case 'bulwark': for (const o of mates) o.armour = Math.min(o.op.armour + 40, o.armour + 60); break;
+      case 'shade': this.boost.set(c.id, this.time + 8); this.smokes.push({ pos: c.pos.clone().setY(c.pos.y + 1), until: this.time + 12, r: 4.4 }); this.out.push({ t: 'explode', p: v3(c.pos), kind: 'smoke' }); break;
+      case 'keeper': { let n = 0; for (const o of this.all) if (o.alive && this.enemies(c, o) && o.pos.distanceTo(c.pos) < 22) { n++; this.out.push({ t: 'ping', team: c.team, by: c.id, p: [o.pos.x, o.pos.y + 1.9, o.pos.z], kind: 'enemy' }); for (const b of this.bots) if (b.alive && b.team === c.team) b.hear(o.pos, 0.6, o); } this.radio(c, n ? `Scan: ${n} hostile${n > 1 ? 's' : ''} close.` : 'Scan clear.', c.team); break; }
+      case 'ironside': for (const o of mates) o.gadgets = { ...o.op.gadgets }; break;
+      default: return false;
+    }
+    this.abilReady.set(c.id, this.time + c.op.ability.cooldown); this.shield.delete(c.id);
+    this.out.push({ t: 'abil', id: c.id, op: id, p: v3(c.pos) });
+    return true;
+  }
+  /** Bots use their abilities when it makes sense. */
+  private botAbilities(dt: number) {
+    this.botAbilT -= dt; if (this.botAbilT > 0) return; this.botAbilT = 1;
+    for (const b of this.bots) {
+      if (!b.alive || this.cooldown(b) > 0) continue; const id = b.op.id, hot = b.alert > 0.7;
+      const go = id === 'patch' ? b.health < 55 : id === 'bulwark' ? b.armour < b.op.armour * 0.4 : id === 'keeper' || id === 'swift' ? hot && Math.random() < 0.12 : id === 'shade' ? b.health < 45 && hot : id === 'ironside' ? Object.values(b.gadgets).every((n) => !n) && Math.random() < 0.1 : false;
+      if (go) this.ability(b, b.eye(_a).clone(), new THREE.Vector3(-Math.sin(b.yaw), 0, -Math.cos(b.yaw)));
+    }
+  }
   // ------------------------------------------------------------------ grenades
   /** Throw a grenade if they have one left. */
   throwNade(c: Combatant, kind: NadeKind, origin: THREE.Vector3, dir: THREE.Vector3): boolean {
@@ -271,7 +305,7 @@ export class Match {
 
   // ------------------------------------------------------------------ sound, light, teamwork
   /** Something made a noise: let every bot within earshot know. */
-  sound(pos: THREE.Vector3, radius: number, source: Combatant | null) { if (source && source.op.perk === 'quiet' && radius < 30) radius *= 0.55; for (const b of this.bots) { if (!b.alive || b === source) continue; const r = radius * b.D.hearing, d = b.pos.distanceTo(pos); if (d < r) b.hear(pos, 1 - d / r, source); } }
+  sound(pos: THREE.Vector3, radius: number, source: Combatant | null) { if (source && source.op.perk === 'quiet' && radius < 30) radius *= 0.55; if (source && this.boosted(source) && radius < 30) radius *= 0.15; for (const b of this.bots) { if (!b.alive || b === source) continue; const r = radius * b.D.hearing, d = b.pos.distanceTo(pos); if (d < r) b.hear(pos, 1 - d / r, source); } }
   footstep(b: Combatant, loud: number) { this.sound(b.pos, 3 + loud * 13, b); this.out.push({ t: 'step', id: b.id, loud }); }
   lightAt(p: THREE.Vector3) { return 0.45 + this.world.light(p) * 0.55; }
   share(b: Bot, e: Combatant) { if (!this.ffa()) this.contacts[b.team] = { pos: e.pos.clone(), time: this.time }; }
@@ -325,7 +359,7 @@ export class Match {
     this.time += dt; const mode = this.cfg.mode;
     if (this.ended) return;
     this.world.update(dt); this.updateNades(dt);
-    if (!this.frozen) for (const b of this.bots) b.update(dt, false);
+    if (!this.frozen) { for (const b of this.bots) b.update(dt, false); this.botAbilities(dt); }
     // field medic perk: slowly recover to 60
     for (const c of this.all) if (c.alive && c.op.perk === 'regen' && c.health < 60 && this.time - c.lastHurt > 5) c.health = Math.min(60, c.health + dt * 4);
     if (mode !== 'bomb') {
@@ -369,7 +403,7 @@ export class Match {
   state(): MatchState {
     const b = this.bomb, actors: ActorState[] = [];
     for (const c of this.all) actors.push({ id: c.id, name: c.name, team: c.team, bot: c.isBot, alive: c.alive, op: c.op.id, weapon: c.weaponId, x: c.pos.x, y: c.pos.y, z: c.pos.z, yaw: c.yaw, pitch: c.pitch, crouch: c.crouch, lean: c.lean, speed: c.speed,
-      alert: c.isBot ? (c as Bot).alert : 1, hp: c.health, armour: c.armour, k: c.kills, d: c.deaths, a: c.assists, score: c.score, ping: c.ping, light: c.lightOn, prot: this.isProtected(c) });
+      alert: c.isBot ? (c as Bot).alert : 1, hp: c.health, armour: c.armour, k: c.kills, d: c.deaths, a: c.assists, score: c.score, ping: c.ping, light: c.lightOn, prot: this.isProtected(c), cd: Math.ceil(this.cooldown(c)), boost: this.boosted(c) });
     return { time: this.time, mode: this.cfg.mode, clock: this.clock, limit: this.limit, teamScore: [this.teamScore[0], this.teamScore[1]], phase: this.phase, phaseT: this.phaseT, round: this.round, attackTeam: this.attackTeam, wins: this.wins, frozen: this.frozen,
       bomb: { planted: b.planted, p: v3(b.pos), timer: b.timer, progress: b.progress, action: b.action, by: b.by ? b.by.id : -1 }, actors, ended: this.ended };
   }

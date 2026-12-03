@@ -21,6 +21,7 @@ const LOADOUTS: Record<Personality, string[]> = { rusher: ['smg', 'smg', 'shotgu
 
 export class Bot implements Combatant {
   alive = true; pos = new THREE.Vector3(); health = 100; armour = 100; kills = 0; deaths = 0; assists = 0; score = 0; headshots = 0; damage = 0;
+  setWeapon(id: string) { this.weaponId = id; this.def = WEAPONS[id]; this.ammo = this.def.mag; }
   isBot = true; crouch = 0; speed = 0; lightOn = false; respawnT = 0; weaponId: string; ping = 0; gone = false;
   op: OperatorDef = OPERATORS.cinder; gadgets: Partial<Record<NadeKind, number>> = {}; blindUntil = 0; lastHurt = -99;
   def: WeaponDef; D: DifficultyDef;

@@ -236,3 +236,6 @@ kbd { font-family:var(--head); font-weight:600; font-size:12px; letter-spacing:.
 @keyframes popin { from { opacity:0; transform:scale(1.25); } to { opacity:1; transform:none; } }
 #chat-in { position:absolute; left:34px; bottom:210px; width:340px; padding:8px 10px; font-family:var(--body, sans-serif); font-size:13px; color:#fff; background:rgba(10,12,14,.82); border:1px solid var(--accent); outline:none; display:none; pointer-events:auto; } #chat-in.show { display:block; }
 #radio .chat b { color:#9fcbff; } #radio .chat.theirs b { color:#ffc59f; }
+
+#ability { position:absolute; right:34px; bottom:212px; display:none; align-items:center; gap:8px; padding:4px 10px; background:rgba(10,12,15,.5); border-right:2px solid var(--accent); font-family:var(--head); font-weight:600; font-size:13px; letter-spacing:.14em; color:#fff; } #ability.show { display:flex; } #ability span { color:var(--accent); font-weight:700; min-width:44px; text-align:right; } #ability.cd { opacity:.55; } #ability.cd span { color:#aab0b8; } #ability kbd { font-size:10px; }
+.gad.sigw { display:flex; gap:10px; align-items:center; font-size:12.5px; line-height:1.35; color:#aab0b8; margin-bottom:8px; } .gad.sigw img { width:110px; filter:brightness(1.6); } .gad.sigw b { color:#fff; font-size:15px; }

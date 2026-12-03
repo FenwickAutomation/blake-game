@@ -7,7 +7,7 @@ export const ACTIONS = {
   forward: 'Move forward', back: 'Move back', left: 'Strafe left', right: 'Strafe right',
   leanLeft: 'Lean left', leanRight: 'Lean right', jump: 'Jump / vault', crouch: 'Crouch', sprint: 'Sprint', walk: 'Walk quietly',
   fire: 'Fire', ads: 'Aim down sights', reload: 'Reload', primary: 'Primary weapon', secondary: 'Secondary weapon', swap: 'Swap weapon',
-  melee: 'Melee / kick door', inspect: 'Inspect weapon', interact: 'Use door · plant · defuse', grenade: 'Throw gadget', gadget: 'Next gadget', ping: 'Ping for team', chat: 'Text chat (online)', flashlight: 'Flashlight', laser: 'Laser sight', scoreboard: 'Scoreboard',
+  melee: 'Melee / kick door', inspect: 'Inspect weapon', interact: 'Use door · plant · defuse', grenade: 'Throw gadget', gadget: 'Next gadget', ability: 'Operator ability', ping: 'Ping for team', chat: 'Text chat (online)', flashlight: 'Flashlight', laser: 'Laser sight', scoreboard: 'Scoreboard',
 } as const;
 export type Action = keyof typeof ACTIONS;
 
@@ -32,7 +32,7 @@ export interface Settings {
 export const DEFAULT_BINDS: Record<Action, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', leanLeft: 'KeyQ', leanRight: 'KeyE', jump: 'Space', crouch: 'KeyC',
   sprint: 'ControlLeft', walk: 'ShiftLeft', fire: 'Mouse0', ads: 'Mouse2', reload: 'KeyR', primary: 'Digit1', secondary: 'Digit2', swap: 'WheelDown',
-  melee: 'KeyV', inspect: 'KeyT', interact: 'KeyF', grenade: 'KeyG', gadget: 'Digit3', ping: 'Mouse1', chat: 'Enter', flashlight: 'KeyF', laser: 'KeyL', scoreboard: 'Tab',
+  melee: 'KeyV', inspect: 'KeyT', interact: 'KeyF', grenade: 'KeyG', gadget: 'Digit3', ability: 'KeyX', ping: 'Mouse1', chat: 'Enter', flashlight: 'KeyF', laser: 'KeyL', scoreboard: 'Tab',
 };
 export const CROSSHAIR_COLORS: Record<string, string> = { White: '#ffffff', Green: '#35ff6b', Cyan: '#3df0ff', Yellow: '#ffe14a', Magenta: '#ff4adf', Red: '#ff4a4a' };
 
