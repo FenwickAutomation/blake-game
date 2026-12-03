@@ -131,7 +131,7 @@ export class Game {
       const end = best ? best.point : wall ? wall.point : s.origin.clone().addScaledVector(dir, 200);
       if (!s.suppressed && (s.dirs.length === 1 || i % 2 === 0)) this.fx.tracer(s.muzzle, end);
       if (best) { this.dropTarget(best, w); if (counted) this.hits--; counted = true; }
-      else if (wall) { this.fx.impact(wall.point, wall.normal, wall.surf, !wall.dyn, i < 2); if (wall.dyn?.kind === 'brk') this.level.damageBreakable(wall.dyn.i, w.def.damage * 0.6, wall.point); }
+      else if (wall) { this.fx.impact(wall.point, wall.normal, wall.surf, !wall.dyn, i < 2); if (!wall.dyn) { const fi = this.level.fuelAt(wall.point); if (fi >= 0) this.level.ignite(fi); } if (wall.dyn?.kind === 'brk') this.level.damageBreakable(wall.dyn.i, w.def.damage * 0.6, wall.point); }
     });
   }
   private melee() {
@@ -167,7 +167,7 @@ export class Game {
       }
       case 'spawn': if (e.id === myId) { if (s!.online) this.player.spawn(V(e.p), e.yaw); this.pendingSpawn = true; } break;
       case 'radio': { const me = this.me(); if (me && e.team === me.team) { hud.radio(e.name, e.text); audio.radio(); } break; }
-      case 'banner': { const me = this.me(); if (!st || !me) break; const b = bannerText(e, st, me); if (b) { hud.banner(b.title, b.sub, b.ms); audio.ui(e.k === 'roundEnd' ? (b.good ? 'complete' : 'back') : 'start'); } if (e.k === 'round') { fx.clear(); fx.clearSmoke(); this.pings = []; this.clutch = false; } break; }
+      case 'banner': { const me = this.me(); if (!st || !me) break; const b = bannerText(e, st, me); if (b) { hud.banner(b.title, b.sub, b.ms); audio.ui(e.k === 'roundEnd' ? (b.good ? 'complete' : 'back') : 'start'); } if (e.k === 'round') { fx.clear(); fx.clearSmoke(); this.pings = []; this.clutch = false; this.level.reset(); } break; }
       case 'step': { const p = this.actors.pos(e.id); if (p && cam.position.distanceTo(p) < 26) audio.footstep(this.level.light(p) < 2 && p.y > 1 ? 'wood' : 'concrete', e.loud * 1.5, p, !this.level.clear(cam.position, _v.copy(p).setY(p.y + 1.2))); break; }
       case 'explode': this.explode(V(e.p), e.kind); break;
       case 'beep': audio.beep(V(e.p)); break;
@@ -182,6 +182,7 @@ export class Game {
       }
       case 'nadeEnd': { const n = this.nades.get(e.id); if (n) { this.gfx.scene.remove(n.mesh); this.nades.delete(e.id); } break; }
       case 'melee': if (e.id !== myId) { const p = this.actors.pos(e.id); if (p && cam.position.distanceTo(p) < 12) audio.melee(true); } else audio.melee(true); break;
+      case 'fire': fx.fire(V(e.p), e.r, e.dur); this.level.char(e.i); break;
       case 'abil': { const od = OPERATORS[e.op]; if (!od) break; if (e.id === myId) { hud.popup(od.ability.name, true); audio.ui('start'); if (e.op === 'ironside') for (const w of this.weapons) w.refill(1.5); } else { const p = V(e.p); if (cam.position.distanceTo(p) < 14) audio.cloth(); } break; }
       case 'ping': { const me = this.me(); if (me && e.team === me.team) { this.pings.push({ pos: V(e.p), label: e.kind === 'enemy' ? 'ENEMY' : 'PING', until: this.time + 7 }); audio.ui('hover'); } break; }
     }

@@ -29,7 +29,7 @@ export class SimWorld {
     this.nav = new NavGrid(this, this.data.spawn.pos);
   }
   /** Put doors, barricades and glass back the way they started (new round). */
-  reset() { for (const d of this.doors) { d.open = d.target = 0; d.broken = false; } for (const k of this.brks) { k.hp = k.max; k.alive = true; } for (const p of this.panes) p.broken = false; }
+  reset() { for (const d of this.doors) { d.open = d.target = 0; d.broken = false; } for (const k of this.brks) { k.hp = k.max; k.alive = true; } for (const p of this.panes) p.broken = false; this.lit = []; }
 
   // ------------------------------------------------------------------ rays
   /** First solid scenery a ray hits (ignores doors and barricades). */
@@ -115,6 +115,15 @@ export class SimWorld {
     const k = this.brks[i]; if (!k || !k.alive) return; k.hp -= dmg; if (k.hp <= 0) { k.hp = 0; k.alive = false; }
     this.emit({ t: 'brk', i, hp: k.hp, p: at ? [at.x, at.y, at.z] : null });
   }
+  /** Which flammable thing (if any) a bullet landing here has hit. */
+  fuelAt(p: THREE.Vector3, slack = 0.12): number { const f = this.data.fuel; for (let i = 0; i < f.length; i++) { const s = f[i]; if (!this.lit[i] && Math.hypot(p.x - s.pos.x, p.z - s.pos.z) < s.r + slack && Math.abs(p.y - s.pos.y) < 0.75) return i; } return -1; }
+  /** Set it alight. Returns how big the fire is and how long it burns, or null if it has already burnt. */
+  ignite(i: number): { pos: THREE.Vector3; r: number; dur: number; kind: string } | null {
+    const s = this.data.fuel[i]; if (!s || this.lit[i]) return null; this.lit[i] = true;
+    const r = s.kind === 'can' ? 2.3 : s.kind === 'barrel' ? 2.0 : 1.4, dur = s.kind === 'can' ? 10 : s.kind === 'barrel' ? 8 : 2.4;
+    this.emit({ t: 'fire', i, p: [s.pos.x, s.pos.y, s.pos.z], r, dur }); return { pos: s.pos, r, dur, kind: s.kind };
+  }
+  lit: boolean[] = [];
   repairBreakable(i: number) { const k = this.brks[i]; if (!k || k.alive) return; k.hp = k.max; k.alive = true; this.emit({ t: 'brk', i, hp: k.hp, p: null }); }
   /** Explosion: destroys barricades and blows doors open nearby. */
   blast(p: THREE.Vector3, radius: number) {
@@ -141,6 +150,7 @@ export class SimWorld {
     if (e.t === 'door') { const d = this.doors[e.i]; if (!d) return; if (e.open < 0) d.broken = true; else { if (e.sw) d.swing = e.sw; if (e.open > 0) d.open = Math.abs(d.open); d.target = e.open; d.speed = e.kick ? 13 : 4.2; } }
     else if (e.t === 'brk') { const k = this.brks[e.i]; if (k) { k.hp = e.hp; k.alive = e.hp > 0; } }
     else if (e.t === 'glass') { const g = this.panes[e.i]; if (g) g.broken = true; }
+    else if (e.t === 'fire') this.lit[e.i] = true;
   }
   /** Compact description of everything that has changed, for players who join part-way through. */
   dynState() { return { doors: this.doors.map((d) => [d.broken ? -1 : d.target, d.swing]), brks: this.brks.map((k) => k.hp), glass: this.panes.map((p) => (p.broken ? 1 : 0)) }; }

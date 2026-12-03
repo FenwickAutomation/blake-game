@@ -79,10 +79,14 @@ export class Level extends SimWorld {
     }
     // barricades and thin panels that can be smashed
     data.breakables.forEach((k) => { const u = { value: lv.bakeAt(k.pos) }, mesh = new THREE.Mesh(new THREE.BoxGeometry(k.size.x, k.size.y, k.size.z), patchBake(getMaterial(assets, k.mat).clone(), u)); mesh.position.copy(k.pos); mesh.rotation.y = k.rotY; mesh.castShadow = true; mesh.receiveShadow = true; lv.add(mesh); lv.brkMeshes.push(mesh); });
-    lv.buildShafts(sunDir); lv.buildDust(); if (info.rain) lv.buildRain();
+    lv.buildShafts(sunDir); lv.buildDust(); if (info.rain) lv.buildRain(); lv.buildDetail();
     await assets.settled();
     return lv;
   }
+  /** Blacken a fuel can or barrel once it has caught fire. */
+  char(i: number) { const f = this.data.fuel[i]; if (!f) return; f.obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const mat = m.material as THREE.MeshStandardMaterial; if (!mat.userData.burnt) { mat.userData.burnt = true; mat.userData.col = mat.color.getHex(); mat.color.multiplyScalar(0.16); mat.roughness = 1; } } }); }
+  private uncharAll() { for (const f of this.data.fuel) f.obj.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const mat = m.material as THREE.MeshStandardMaterial; if (mat.userData.burnt) { mat.userData.burnt = false; mat.color.setHex(mat.userData.col); } } }); }
+  override reset() { super.reset(); this.uncharAll(); }
   private add(...o: THREE.Object3D[]) { for (const x of o) { this.scene.add(x); this.extras.push(x); } }
 
   /** Faint beams where sunlight pours through windows and doors. */
@@ -100,6 +104,59 @@ export class Level extends SimWorld {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color(0.04, 0.04, 0.04), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false }));
     m.frustumCulled = false; m.renderOrder = 3; this.add(m);
+  }
+  /**
+   * Small ground detail scattered over the whole map: grass tufts, cracks, stains, fallen leaves, litter and puddles.
+   * Each kind is drawn in a single batch, so it adds almost nothing to the work the computer has to do.
+   */
+  private buildDetail() {
+    const nav = this.nav; if (!nav.count) return;
+    let seed = 12345 + nav.count; const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const tex = (draw: (g: CanvasRenderingContext2D, s: number) => void, s = 128) => { const c = document.createElement('canvas'); c.width = c.height = s; draw(c.getContext('2d')!, s); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+    const blob = (g: CanvasRenderingContext2D, s: number, col: string, n: number, spread: number, size: number) => { for (let i = 0; i < n; i++) { const x = s / 2 + (rnd() - 0.5) * s * spread, y = s / 2 + (rnd() - 0.5) * s * spread, r = s * size * (0.4 + rnd()); const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, s, s); } };
+    const kinds = {
+      stain: tex((g, s) => blob(g, s, 'rgba(18,15,12,.5)', 9, 0.5, 0.2)),
+      crack: tex((g, s) => { g.strokeStyle = 'rgba(12,12,12,.8)'; for (let k = 0; k < 3; k++) { g.lineWidth = 1 + rnd() * 1.4; g.beginPath(); let x = s * (0.1 + rnd() * 0.2), y = s * (0.2 + rnd() * 0.6); g.moveTo(x, y); for (let i = 0; i < 9; i++) { x += s * 0.09; y += (rnd() - 0.5) * s * 0.16; g.lineTo(x, y); if (rnd() < 0.3) { g.lineTo(x + (rnd() - 0.5) * 14, y + (rnd() - 0.5) * 22); g.moveTo(x, y); } } g.stroke(); } }),
+      leaves: tex((g, s) => { const cols = ['#6b4a1e', '#8a5a22', '#4f5a26', '#7a3f1c', '#93702c']; for (let i = 0; i < 16; i++) { g.save(); g.translate(s * (0.15 + rnd() * 0.7), s * (0.15 + rnd() * 0.7)); g.rotate(rnd() * 6.28); g.fillStyle = cols[i % cols.length]; g.beginPath(); g.ellipse(0, 0, 5 + rnd() * 3, 2 + rnd() * 1.5, 0, 0, 6.28); g.fill(); g.restore(); } }),
+      paper: tex((g, s) => { for (let i = 0; i < 3; i++) { g.save(); g.translate(s * (0.3 + rnd() * 0.4), s * (0.3 + rnd() * 0.4)); g.rotate(rnd() * 6.28); g.fillStyle = ['#cfcbc0', '#b9b4a6', '#d8d2c2'][i]; g.fillRect(-13, -17, 26, 34); g.fillStyle = 'rgba(40,40,40,.45)'; for (let l = 0; l < 6; l++) g.fillRect(-9, -12 + l * 4.5, 12 + rnd() * 7, 1.2); g.restore(); } }),
+      puddle: tex((g, s) => blob(g, s, 'rgba(255,255,255,.95)', 7, 0.34, 0.26)),
+    };
+    type Kind = keyof typeof kinds; const mats: Record<Kind, THREE.Matrix4[]> = { stain: [], crack: [], leaves: [], paper: [], puddle: [] }, cols: Record<Kind, number[]> = { stain: [], crack: [], leaves: [], paper: [], puddle: [] };
+    const grass: THREE.Matrix4[] = [], grassCol: number[] = [];
+    const P = new THREE.Vector3(), down = new THREE.Vector3(0, -1, 0), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), sc = new THREE.Vector3(), flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2), b2 = new THREE.Vector2();
+    const night = !!this.info.night, rain = !!this.info.rain, tries = Math.min(5200, nav.count);
+    for (let i = 0; i < tries; i++) {
+      const id = Math.floor(rnd() * nav.count); P.set(nav.x[id] + (rnd() - 0.5) * 0.5, nav.y[id] + 0.6, nav.z[id] + (rnd() - 0.5) * 0.5);
+      const h = this.rayStatic(P, down, 1.2); if (!h || h.normal.y < 0.97) continue;
+      const open = this.probes.sky[id] > 0.3, light = Math.max(0.12, Math.min(1, this.bakeAt(h.point, b2).x * 1.15 + b2.y * 0.25));
+      if (h.surf === 'grass') { // most grass points grow a tuft
+        if (grass.length < 2600) { q.setFromAxisAngle(up, rnd() * 6.28); const k = 0.7 + rnd() * 0.8; grass.push(new THREE.Matrix4().compose(h.point, q, sc.set(k, k * (0.8 + rnd() * 0.5), k))); const g = 1.0 + rnd() * 0.4; grassCol.push(light * g * (0.9 + rnd() * 0.2), light * g, light * g * 0.8); }
+        if (!night && rnd() < 0.03) { /* a few leaves on the lawn too */ } else continue;
+      }
+      const r = rnd(); let kind: Kind | null = null, size = 1;
+      if (h.surf === 'grass') { kind = 'leaves'; size = 0.7 + rnd() * 0.5; }
+      else if (open && (h.surf === 'asphalt' || h.surf === 'concrete' || h.surf === 'dirt')) { if (rain && r < 0.05) { kind = 'puddle'; size = 1.2 + rnd() * 1.8; } else if (r < 0.075) { kind = 'crack'; size = 1.1 + rnd() * 1.3; } else if (r < 0.105) { kind = 'stain'; size = 1 + rnd() * 1.6; } else if (r < 0.125) { kind = 'leaves'; size = 0.6 + rnd() * 0.6; } else if (r < 0.132) { kind = 'paper'; size = 0.55 + rnd() * 0.25; } }
+      else if (!open && (h.surf === 'concrete' || h.surf === 'tile' || h.surf === 'wood' || h.surf === 'metal')) { if (r < 0.022) { kind = 'stain'; size = 0.8 + rnd() * 1.2; } else if (r < 0.03 && h.surf === 'concrete') { kind = 'crack'; size = 0.9 + rnd(); } else if (r < 0.036) { kind = 'paper'; size = 0.5 + rnd() * 0.2; } }
+      if (!kind || mats[kind].length >= 140) continue;
+      q.setFromAxisAngle(up, rnd() * 6.28).multiply(flat); P.copy(h.point); P.y += 0.012 + mats[kind].length * 0.00004;
+      mats[kind].push(new THREE.Matrix4().compose(P, q, sc.set(size, size, 1))); const c = kind === 'puddle' ? 1 : light; cols[kind].push(c, c, c);
+    }
+    const quad = new THREE.PlaneGeometry(1, 1), col = new THREE.Color();
+    const batch = (geo: THREE.BufferGeometry, mat: THREE.Material, list: THREE.Matrix4[], cl: number[], shadow = true) => {
+      if (!list.length) return; const m = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((x, i) => { m.setMatrixAt(i, x); m.setColorAt(i, col.setRGB(cl[i * 3], cl[i * 3 + 1], cl[i * 3 + 2])); });
+      m.instanceMatrix.needsUpdate = true; m.receiveShadow = shadow; m.frustumCulled = false; m.matrixAutoUpdate = false; this.add(m);
+    };
+    for (const k of ['stain', 'crack', 'leaves', 'paper'] as Kind[]) batch(quad, new THREE.MeshLambertMaterial({ map: kinds[k], transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), mats[k], cols[k]);
+    // puddles: dark, mirror-smooth water that picks up the sky and lamps
+    batch(quad, new THREE.MeshStandardMaterial({ color: 0x0b0d10, alphaMap: kinds.puddle, transparent: true, opacity: 0.85, roughness: 0.04, metalness: 0.6, envMapIntensity: 2.2, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }), mats.puddle, cols.puddle, false);
+    // grass tufts: two crossed cards with painted blades
+    // colour and cut-out shape are separate pictures, so the edges of the blades never go dark
+    const bladeCol = tex((g, s) => { const gr = g.createLinearGradient(0, s, 0, 0); gr.addColorStop(0, '#3c4a22'); gr.addColorStop(1, '#7d9440'); g.fillStyle = gr; g.fillRect(0, 0, s, s); for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(${rnd() < 0.5 ? '30,40,14' : '150,170,80'},.25)`; g.fillRect(rnd() * s, 0, 2 + rnd() * 3, s); } }, 64);
+    const blades = tex((g, s) => { g.fillStyle = '#000'; g.fillRect(0, 0, s, s); for (let i = 0; i < 40; i++) { const x = s * (0.06 + rnd() * 0.88), hgt = s * (0.35 + rnd() * 0.6), lean = (rnd() - 0.5) * s * 0.3; g.strokeStyle = '#fff'; g.lineWidth = 1.6 + rnd() * 1.8; g.beginPath(); g.moveTo(x, s); g.quadraticCurveTo(x + lean * 0.3, s - hgt * 0.6, x + lean, s - hgt); g.stroke(); } });
+    const card = new THREE.PlaneGeometry(0.5, 0.2).translate(0, 0.1, 0), card2 = card.clone().rotateY(Math.PI / 2), tuft = new THREE.BufferGeometry();
+    tuft.setAttribute('position', new THREE.BufferAttribute(new Float32Array([...card.attributes.position.array, ...card2.attributes.position.array]), 3)); tuft.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([...card.attributes.uv.array, ...card2.attributes.uv.array]), 2));
+    tuft.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(24).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3)); tuft.setIndex([0, 2, 1, 2, 3, 1, 4, 6, 5, 6, 7, 5]);
+    batch(tuft, new THREE.MeshBasicMaterial({ map: bladeCol, alphaMap: blades, alphaTest: 0.5, side: THREE.DoubleSide }), grass, grassCol);
   }
   /** Dust drifting in the air around the camera. */
   private buildDust() {

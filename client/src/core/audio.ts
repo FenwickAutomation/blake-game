@@ -178,6 +178,7 @@ export class AudioEngine {
     else { this.burst(o, { dur: 0.06, gain: 0.3, type: 'bandpass', f0: 1500, q: 4 }); this.tone(o, { t: 0.02, dur: 0.35, gain: 0.07, f0: 190, f1: 260, type: 'sawtooth', attack: 0.1 }); this.burst(o, { t: 0.3, dur: 0.07, gain: 0.25, f0: 500, f1: 150 }); }
   }
   crash(pos: THREE.Vector3) { if (!this.started) return; const o = this.out(pos, 0.3); this.burst(o, { dur: 0.3, gain: 1.2, type: 'bandpass', f0: 1100, f1: 400, q: 0.8 }); this.burst(o, { t: 0.05, dur: 0.4, gain: 0.5, f0: 2500, f1: 300 }); this.tone(o, { dur: 0.16, gain: 0.6, f0: 140, f1: 60, type: 'triangle' }); }
+  crackle(pos: THREE.Vector3, amount = 1) { if (!this.started) return; const o = this.out(pos, 0.1); this.burst(o, { dur: 0.05 + Math.random() * 0.06, gain: (0.25 + Math.random() * 0.35) * amount, type: 'bandpass', f0: 900 + Math.random() * 2600, q: 1.2 }); if (Math.random() < 0.5) this.burst(o, { dur: 0.3, gain: 0.16 * amount, type: 'lowpass', f0: 260, attack: 0.08 }); }
   hiss(pos: THREE.Vector3) { if (!this.started) return; const o = this.out(pos, 0.1); this.burst(o, { dur: 0.06, gain: 0.7, f0: 2000, f1: 400 }); this.burst(o, { t: 0.05, dur: 3.5, gain: 0.3, type: 'highpass', f0: 3500, attack: 0.2 }); }
   bang(pos: THREE.Vector3) { if (!this.started) return; const o = this.out(pos, 0.7); this.burst(o, { dur: 0.08, gain: 2.2, type: 'highpass', f0: 1500 }); this.burst(o, { dur: 0.5, gain: 1.4, f0: 6000, f1: 300 }); this.tone(o, { dur: 0.25, gain: 1.2, f0: 220, f1: 60, type: 'triangle' }); }
   /** Ears ringing after a flashbang. */

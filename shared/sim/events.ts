@@ -21,6 +21,7 @@ export type Ev =
   | { t: 'nade'; id: number; kind: NadeKind; p: V3; v: V3 }
   | { t: 'nadeEnd'; id: number }
   | { t: 'melee'; id: number }
+  | { t: 'fire'; i: number; p: V3; r: number; dur: number }
   | { t: 'abil'; id: number; op: string; p: V3 }
   | { t: 'ping'; team: number; by: number; p: V3; kind: string };
 

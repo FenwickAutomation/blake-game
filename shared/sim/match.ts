@@ -121,7 +121,7 @@ export class Match {
     this.round++; if (this.round === this.wins) this.attackTeam = 1;
     const b = this.bomb; b.planted = false; b.progress = 0; b.action = ''; b.by = null;
     this.attackSite = Math.random() < 0.5 ? 0 : 1; this.guard.clear(); this.roam.clear(); this.nades = []; this.smokes = []; this.world.reset();
-    this.spawnAll(); this.phase = 'prep'; this.phaseT = 5; this.clock = ROUND_TIME; this.frozen = true;
+    this.fires = []; this.spawnAll(); this.phase = 'prep'; this.phaseT = 5; this.clock = ROUND_TIME; this.frozen = true;
     this.out.push({ t: 'banner', k: 'round', a: this.round, b: this.attackTeam, c: this.round === this.wins ? 'swap' : '' });
   }
   private endRound(winner: number, why: string) {
@@ -157,7 +157,7 @@ export class Match {
           break;
         }
         if (!wall) { first ??= o.clone().addScaledVector(dir, 200); break; }
-        first ??= wall.point; this.out.push({ t: 'impact', p: v3(wall.point), n: v3(wall.normal), s: SURFACES.indexOf(wall.surf), d: !wall.dyn, q: i < 2 && pass === 0, by: shooter.id });
+        first ??= wall.point; if (!wall.dyn) { const fi = world.fuelAt(wall.point); if (fi >= 0) this.ignite(fi, shooter); } this.out.push({ t: 'impact', p: v3(wall.point), n: v3(wall.normal), s: SURFACES.indexOf(wall.surf), d: !wall.dyn, q: i < 2 && pass === 0, by: shooter.id });
         // doors, barricades and thin walls can be shot through
         let thick: number, exit: THREE.Vector3;
         if (wall.dyn) { thick = wall.dyn.thin; exit = wall.point.clone().addScaledVector(dir, thick + 0.01); if (wall.dyn.kind === 'brk') world.damageBreakable(wall.dyn.i, def.damage * power * 0.6, wall.point); }
@@ -217,6 +217,23 @@ export class Match {
   /** Use whatever is in front: currently doors. */
   useDoor(c: Combatant): boolean { const i = this.world.doorNear(c.pos); if (i < 0) return false; this.world.useDoor(i, c.pos); this.sound(c.pos, 8, c); return true; }
 
+  // ------------------------------------------------------------------ fire
+  private fires: { pos: THREE.Vector3; r: number; until: number; owner: Combatant | null; boom: boolean; tick: number }[] = [];
+  /** A bullet or blast reached something flammable. */
+  ignite(i: number, by: Combatant | null) { const f = this.world.ignite(i); if (!f) return; this.fires.push({ pos: f.pos.clone(), r: f.r, until: this.time + f.dur, owner: by, boom: f.kind === 'tank', tick: 0 }); this.sound(f.pos, 30, by); }
+  private igniteNear(p: THREE.Vector3, radius: number, by: Combatant | null) { const fu = this.world.data.fuel; for (let i = 0; i < fu.length; i++) if (!this.world.lit[i] && fu[i].pos.distanceTo(p) < radius) this.ignite(i, by); }
+  private updateFires(dt: number) {
+    for (const f of this.fires) {
+      f.tick -= dt;
+      if (f.tick <= 0) { f.tick = 0.25; for (const c of this.all) if (c.alive && Math.hypot(c.pos.x - f.pos.x, c.pos.z - f.pos.z) < f.r && Math.abs(c.pos.y - f.pos.y) < 2) this.hurt(c, 6, f.owner && f.owner !== c && !this.enemies(f.owner, c) ? null : f.owner, false, f.pos, 'fire'); }
+      if (f.until <= this.time && f.boom) { // gas bottle: goes up after burning for a moment
+        f.boom = false; this.out.push({ t: 'explode', p: v3(f.pos), kind: 'frag' }); this.sound(f.pos, 70, f.owner); this.world.blast(f.pos, 2.6);
+        for (const c of this.all) { if (!c.alive) continue; const d = c.chest(_a).distanceTo(f.pos); if (d < 6.5 && (d < 1.2 || this.world.clear(_a, _b.copy(f.pos).setY(f.pos.y + 0.3)))) this.hurt(c, 170 * Math.pow(1 - d / 6.5, 1.4), f.owner, false, f.pos, 'fire'); }
+        this.igniteNear(f.pos, 4, f.owner);
+      }
+    }
+    if (this.fires.length) this.fires = this.fires.filter((f) => f.until > this.time || f.boom);
+  }
   // ------------------------------------------------------------------ operator abilities
   private abilReady = new Map<number, number>(); private boost = new Map<number, number>(); private botAbilT = 0;
   cooldown(c: Combatant) { return Math.max(0, (this.abilReady.get(c.id) ?? 0) - this.time); }
@@ -290,7 +307,7 @@ export class Match {
       return;
     }
     const radius = n.kind === 'frag' ? 7.5 : 3.6, peak = n.kind === 'frag' ? 190 : 90;
-    this.world.blast(p, n.kind === 'frag' ? 2.6 : 2.4);
+    this.world.blast(p, n.kind === 'frag' ? 2.6 : 2.4); this.igniteNear(p, n.kind === 'frag' ? 3.2 : 2, n.owner);
     for (const c of this.all) {
       if (!c.alive) continue; if (c !== n.owner && !this.enemies(n.owner, c)) continue; // no team damage, but you can hurt yourself
       const d = c.chest(_a).distanceTo(p); if (d > radius) continue; if (!this.world.clear(_a, _b.copy(p).setY(p.y + 0.25)) && d > 1.2) continue;
@@ -360,6 +377,7 @@ export class Match {
     if (this.ended) return;
     this.world.update(dt); this.updateNades(dt);
     if (!this.frozen) { for (const b of this.bots) b.update(dt, false); this.botAbilities(dt); }
+    this.updateFires(dt);
     // field medic perk: slowly recover to 60
     for (const c of this.all) if (c.alive && c.op.perk === 'regen' && c.health < 60 && this.time - c.lastHurt > 5) c.health = Math.min(60, c.health + dt * 4);
     if (mode !== 'bomb') {

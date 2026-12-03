@@ -22,6 +22,12 @@ function noiseTex(base: number, vary: number, size = 128) {
   g.globalAlpha = 0.25; for (let i = 0; i < 40; i++) { g.strokeStyle = Math.random() > 0.5 ? '#fff' : '#000'; g.lineWidth = Math.random() * 1.2; g.beginPath(); const x = Math.random() * size, y = Math.random() * size; g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 50, y + (Math.random() - 0.5) * 12); g.stroke(); }
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t;
 }
+/** Woven cloth pattern used as a bump map so gloves and sleeves catch the light like fabric. */
+function weaveTex(repeat: number) {
+  const s = 64, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d')!; const img = g.createImageData(s, s);
+  for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) { const over = (Math.floor(x / 4) + Math.floor(y / 4)) % 2 === 0, v = 128 + (over ? Math.sin((x % 4) / 4 * Math.PI) : Math.sin((y % 4) / 4 * Math.PI)) * 90 + (Math.random() - 0.5) * 30; const i = (y * s + x) * 4; img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255; }
+  g.putImageData(img, 0, 0); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); return t;
+}
 function camoTex() {
   const s = 256, c = document.createElement('canvas'); c.width = c.height = s; const g = c.getContext('2d')!;
   g.fillStyle = '#3d4336'; g.fillRect(0, 0, s, s);
@@ -37,7 +43,7 @@ export const VIEW_LIGHT = { value: new THREE.Vector2(1, 0) };
 type Mats = ReturnType<typeof makeMats>;
 const MATS = new Map<string, Mats>();
 function makeMats(skin: SkinDef, tint: number) {
-  const rough = noiseTex(150, 70), prough = noiseTex(190, 60);
+  const rough = noiseTex(150, 70), prough = noiseTex(190, 60), weave = weaveTex(9), weave2 = weaveTex(14);
   const std = (o: THREE.MeshStandardMaterialParameters) => patchBake(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...o }), VIEW_LIGHT) as THREE.MeshStandardMaterial;
   return {
     metal: std({ color: skin.metal, metalness: 0.55 + skin.shine * 0.45, roughness: 1.0 - skin.shine * 0.65, roughnessMap: rough, envMapIntensity: 0.6 + skin.shine * 1.2 }),
@@ -47,8 +53,10 @@ function makeMats(skin: SkinDef, tint: number) {
     fde: std({ color: 0x8a7558, metalness: 0, roughness: 0.95, roughnessMap: prough }),
     od: std({ color: 0x474d3a, metalness: 0, roughness: 0.95, roughnessMap: prough }),
     wood: std({ color: 0x5a3a22, metalness: 0, roughness: 0.6, roughnessMap: prough }),
-    glove: std({ color: 0x1b1c1e, metalness: 0, roughness: 0.92 }), pad: std({ color: 0x0b0b0c, metalness: 0.1, roughness: 0.55 }),
-    sleeve: std({ map: camoTex(), color: tint, metalness: 0, roughness: 0.95 }),
+    glove: std({ color: 0x24262a, metalness: 0, roughness: 0.9, bumpMap: weave, bumpScale: 1.4 }), pad: std({ color: 0x0b0b0c, metalness: 0.15, roughness: 0.42 }),
+    leather: std({ color: 0x141312, metalness: 0, roughness: 0.6, roughnessMap: prough }), strap: std({ color: 0x1d1f1e, metalness: 0, roughness: 1, bumpMap: weave2, bumpScale: 2 }),
+    watch: new THREE.MeshStandardMaterial({ color: 0x050607, emissive: 0x1c3a2a, emissiveIntensity: 0.25, roughness: 0.12 }),
+    sleeve: std({ map: camoTex(), color: tint, metalness: 0, roughness: 0.95, bumpMap: weave2, bumpScale: 1.6 }),
     black: new THREE.MeshBasicMaterial({ color: 0x000000 }),
     glass: new THREE.MeshPhysicalMaterial({ color: 0x223040, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.25, envMapIntensity: 2 }),
   };
@@ -171,16 +179,36 @@ function optic(k: Kit, M: Mats, type: OpticId, y: number, z: number, zFront: num
 function makeArm(M: Mats, side: 1 | -1) {
   const arm = new THREE.Group();
   const add = (g: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, rx = 0, ry = 0, rz = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x * side, y, z); k.rotation.set(rx, ry * side, rz * side); arm.add(k); return k; };
-  add(rb(0.058, 0.09, 0.082, 0.02), M.glove, 0.014, -0.005, 0.004);
-  add(rb(0.02, 0.07, 0.06, 0.008), M.pad, 0.04, 0.0, -0.008);
-  for (let i = 0; i < 3; i++) add(new THREE.CapsuleGeometry(0.0098, 0.03, 4, 10).rotateX(Math.PI / 2), M.glove, -0.02, -0.004 - i * 0.021, -0.018 + i * 0.002);
-  add(new THREE.CapsuleGeometry(0.0098, 0.036, 4, 10).rotateX(Math.PI / 2), M.glove, -0.019, 0.026, -0.03);
-  add(new THREE.CapsuleGeometry(0.0115, 0.034, 4, 10).rotateX(Math.PI / 2), M.glove, -0.02, 0.04, 0.012, 0.2);
-  add(cz(0.036, 0.034, 0.03, 16), M.pad, 0.016, -0.004, 0.062);
-  const fg = new THREE.CylinderGeometry(0.031, 0.045, 0.44, 18, 10).rotateX(Math.PI / 2); const fp = fg.attributes.position;
-  for (let i = 0; i < fp.count; i++) { const z = fp.getZ(i), a = Math.atan2(fp.getY(i), fp.getX(i)); const kk = 1 + Math.sin(z * 95 + Math.sin(a * 2) * 1.3) * 0.035 + Math.sin(a * 3 + z * 30) * 0.02; fp.setXY(i, fp.getX(i) * kk, fp.getY(i) * kk); }
+  const cap = (r: number, len: number) => new THREE.CapsuleGeometry(r, len, 5, 12).rotateX(Math.PI / 2);
+  // palm and the padded back of the hand
+  add(rb(0.058, 0.09, 0.082, 0.022), M.glove, 0.014, -0.005, 0.004);
+  add(rb(0.012, 0.064, 0.056, 0.005), M.leather, 0.041, -0.006, 0.008);
+  for (let i = 0; i < 4; i++) add(rb(0.017, 0.0165, 0.022, 0.007), M.pad, 0.043, 0.03 - i * 0.0205, -0.03); // hard knuckle guard
+  add(rb(0.008, 0.074, 0.006, 0.002), M.leather, 0.044, -0.002, -0.016);
+  // three fingers wrapped round the grip: knuckle, first joint, then the tip curling back
+  for (let i = 0; i < 3; i++) {
+    const r = [0.0098, 0.0095, 0.0086][i], y = -0.004 - i * 0.021, z = -0.018 + i * 0.002;
+    add(cap(r, 0.03), M.glove, -0.02, y, z); add(new THREE.SphereGeometry(r * 1.08, 12, 10), M.glove, -0.0275, y, z - 0.021);
+    add(cap(r * 0.94, 0.02), M.glove, -0.0345, y, z - 0.004); add(rb(0.004, r * 1.5, 0.014, 0.0015), M.leather, -0.0105, y, z - 0.004);
+  }
+  // trigger finger and thumb
+  add(cap(0.0096, 0.036), M.glove, -0.019, 0.026, -0.03); add(cap(0.0088, 0.014), M.glove, -0.0215, 0.0235, -0.058, 0.25, 0.3);
+  add(new THREE.SphereGeometry(0.0165, 14, 10), M.glove, -0.006, 0.036, 0.03); add(cap(0.0115, 0.034), M.glove, -0.02, 0.04, 0.012, 0.2); add(cap(0.0102, 0.012), M.glove, -0.0215, 0.0445, -0.016, 0.1);
+  // wrist strap with a velcro tab, then the cuff of the sleeve
+  add(cz(0.0362, 0.0348, 0.03, 20), M.strap, 0.016, -0.004, 0.062); add(rb(0.014, 0.024, 0.024, 0.003), M.pad, 0.05, 0.002, 0.062);
+  add(cz(0.0335, 0.0335, 0.02, 18), M.glove, 0.016, -0.004, 0.09);
+  // forearm: cloth with folds that bunch up towards the wrist and elbow
+  const fg = new THREE.CylinderGeometry(0.0315, 0.046, 0.44, 26, 22).rotateX(Math.PI / 2); const fp = fg.attributes.position;
+  for (let i = 0; i < fp.count; i++) {
+    const z = fp.getZ(i), a = Math.atan2(fp.getY(i), fp.getX(i)), ends = Math.pow(Math.abs(z) / 0.22, 2);
+    const kk = 1 + Math.sin(z * 120 + Math.sin(a * 2) * 1.6) * (0.018 + ends * 0.035) + Math.sin(a * 3 + z * 30) * 0.022 + Math.sin(a * 7 + z * 55) * 0.008;
+    fp.setXY(i, fp.getX(i) * kk, fp.getY(i) * kk * 0.94);
+  }
   fg.computeVertexNormals(); add(fg, M.sleeve, 0.016, -0.004, 0.285);
-  add(cz(0.0335, 0.0335, 0.02, 16), M.glove, 0.016, -0.004, 0.09);
+  add(cz(0.0352, 0.0345, 0.014, 20), M.sleeve, 0.016, -0.004, 0.104); // rolled cuff
+  if (side === -1) { // wrist watch on the support arm
+    add(cz(0.0368, 0.0368, 0.016, 20), M.strap, 0.016, -0.004, 0.128); add(cz(0.014, 0.014, 0.009, 18).rotateX(Math.PI / 2), M.pad, 0.016, 0.036, 0.128); add(cz(0.011, 0.011, 0.002, 18).rotateX(Math.PI / 2), M.watch, 0.016, 0.0412, 0.128);
+  }
   return arm;
 }
 

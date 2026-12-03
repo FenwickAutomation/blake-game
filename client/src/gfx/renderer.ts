@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   EffectComposer, RenderPass, EffectPass, BloomEffect, SMAAEffect, SMAAPreset, VignetteEffect, ToneMappingEffect, ToneMappingMode,
-  BrightnessContrastEffect, HueSaturationEffect, ChromaticAberrationEffect, DepthOfFieldEffect, Effect, EffectAttribute,
+  BrightnessContrastEffect, HueSaturationEffect, NoiseEffect, BlendFunction, ChromaticAberrationEffect, DepthOfFieldEffect, Effect, EffectAttribute,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
 import { settings, applyPreset, type Quality } from '../core/settings';
@@ -86,6 +86,7 @@ export class Gfx {
     if (q.bloom) fx.push(new BloomEffect({ intensity: 0.55, luminanceThreshold: 1.0, luminanceSmoothing: 0.25, mipmapBlur: true, radius: 0.7 }));
     fx.push(new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }));
     fx.push(this.bc = new BrightnessContrastEffect({ brightness: this.grade.brightness, contrast: this.grade.contrast }), this.hs = new HueSaturationEffect({ saturation: this.grade.saturation })); // per-map colour grade
+    { const grain = new NoiseEffect({ blendFunction: BlendFunction.SOFT_LIGHT, premultiply: false }); grain.blendMode.opacity.value = 0.1; fx.push(grain); } // light film grain hides banding and adds texture for almost no cost
     c.addPass(new EffectPass(cam, ...fx));
     this.blur = null;
     if (q.motionBlur) { this.blur = new MotionBlurEffect(); c.addPass(new EffectPass(cam, this.blur)); }

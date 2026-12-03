@@ -74,9 +74,12 @@ export class Fx {
   private tracers: Tracer[] = [];
   private muzzleLight = new THREE.PointLight(0xffb060, 0, 14, 1.6); private muzzleT = 0;
   private smokes: { pos: THREE.Vector3; until: number; acc: number }[] = []; private clock = 0;
+  private fires: { pos: THREE.Vector3; r: number; until: number; acc: number; snd: number }[] = []; private fireLights: THREE.PointLight[] = [];
 
   constructor(private scene: THREE.Scene, private audio: AudioEngine) {
     scene.add(this.dust.points, this.sparks.points, this.muzzleLight);
+    // two fire lights always exist (switched off) so lighting never has to be rebuilt when a fire starts
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xff7a2a, 0, 13, 1.6); scene.add(l); this.fireLights.push(l); }
     this.decals = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: holeTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, roughness: 0.9 }), MAX_DECALS);
     this.decals.count = 0; this.decals.frustumCulled = false; this.decals.receiveShadow = true; scene.add(this.decals);
     const brass = new THREE.MeshStandardMaterial({ color: 0xc9a14a, metalness: 1, roughness: 0.35 }), shell = new THREE.MeshStandardMaterial({ color: 0xa3261c, metalness: 0.1, roughness: 0.6 });
@@ -136,7 +139,30 @@ export class Fx {
   dispose() { for (const o of [this.dust.points, this.sparks.points, this.muzzleLight, this.decals, this.laserDot, ...this.casingMeshes, ...this.tracers.map((x) => x.mesh)]) this.scene.remove(o); }
   /** A smoke grenade: keeps pouring thick smoke for a while. */
   smoke(point: THREE.Vector3, seconds: number) { this.smokes.push({ pos: point.clone(), until: this.clock + seconds, acc: 0 }); }
-  clearSmoke() { this.smokes = []; }
+  clearSmoke() { this.smokes = []; this.fires = []; }
+  /** A burning pool of fuel: flames, embers, black smoke, flickering light and crackle. */
+  fire(point: THREE.Vector3, r: number, seconds: number) {
+    this.fires.push({ pos: point.clone(), r, until: this.clock + seconds, acc: 0, snd: 0 });
+    for (let i = 0; i < 26; i++) { _v.set((Math.random() - 0.5) * 7, 1 + Math.random() * 5, (Math.random() - 0.5) * 7); this.sparks.emit(point, _v, 0.35 + Math.random() * 0.4, 0.5 + Math.random() * 0.6, 8, 3.2, 0.7, 0.9, 0, 3, 2); }
+    this.audio.hiss(point);
+  }
+  private updateFires(dt: number) {
+    let li = 0;
+    for (const f of this.fires) {
+      const left = f.until - this.clock, k = Math.min(1, left / 1.5); f.acc += dt * 34 * k;
+      while (f.acc >= 1) {
+        f.acc -= 1; const a = Math.random() * 6.28, rr = Math.sqrt(Math.random()) * f.r * 0.8; _v2.set(f.pos.x + Math.cos(a) * rr, f.pos.y - 0.25 + Math.random() * 0.25, f.pos.z + Math.sin(a) * rr);
+        const hot = 1 - rr / f.r; _v.set((Math.random() - 0.5) * 0.5, 1.3 + Math.random() * 1.6 * hot + 0.4, (Math.random() - 0.5) * 0.5);
+        this.sparks.emit(_v2, _v, 0.45 + Math.random() * 0.5 * hot, 0.22 + Math.random() * 0.38, 3.4, 1.0 + hot * 0.9, 0.16, 0.8, -0.6, 0.6, 0.9); // flame
+        if (Math.random() < 0.16) { _v.set((Math.random() - 0.5) * 2, 2.5 + Math.random() * 3, (Math.random() - 0.5) * 2); this.sparks.emit(_v2, _v, 0.8 + Math.random() * 1.2, 0.025 + Math.random() * 0.03, 10, 5, 1, 1, -1.2, 0.8); } // ember
+        if (Math.random() < 0.22) { _v2.y += 1.1; _v.set((Math.random() - 0.5) * 0.4, 1.4 + Math.random(), (Math.random() - 0.5) * 0.4); const g = 0.05 + Math.random() * 0.05; this.dust.emit(_v2, _v, 2.2 + Math.random() * 1.6, 0.7 + Math.random() * 0.6, g, g, g, 0.5, -0.05, 0.4, 0.5); } // smoke
+      }
+      f.snd -= dt; if (f.snd <= 0) { f.snd = 0.16 + Math.random() * 0.2; this.audio.crackle(f.pos, k); }
+      if (li < this.fireLights.length) { const l = this.fireLights[li++]; l.position.set(f.pos.x, f.pos.y + 0.7, f.pos.z); l.intensity = (26 + Math.sin(this.clock * 23) * 6 + Math.random() * 7) * k * (f.r / 2); }
+    }
+    for (; li < this.fireLights.length; li++) this.fireLights[li].intensity = 0;
+    if (this.fires.length) this.fires = this.fires.filter((f) => f.until > this.clock);
+  }
   flashBurst(point: THREE.Vector3) { for (let i = 0; i < 14; i++) { _v.set((Math.random() - 0.5) * 5, Math.random() * 4, (Math.random() - 0.5) * 5); this.sparks.emit(point, _v, 0.15 + Math.random() * 0.2, 0.5 + Math.random() * 0.6, 9, 9, 8, 0.9, 0, 4, 3); } this.muzzleLight.position.copy(point); this.muzzleLight.intensity = 900; this.muzzleLight.distance = 45; this.muzzleT = 0.12; }
   explosion(point: THREE.Vector3, scale = 1) {
     const rnd = (k: number) => (Math.random() - 0.5) * k * scale; _v2.copy(point); _v2.y += 0.5;
@@ -165,6 +191,7 @@ export class Fx {
     this.clock += dt;
     for (const s of this.smokes) { s.acc += dt * 26; while (s.acc >= 1) { s.acc -= 1; const a = Math.random() * 6.28, r = Math.random() * 2.6; _v2.set(s.pos.x + Math.cos(a) * r, s.pos.y + 0.3 + Math.random() * 1.6, s.pos.z + Math.sin(a) * r); _v.set(Math.cos(a) * 0.5, 0.25 + Math.random() * 0.3, Math.sin(a) * 0.5); const g = 0.56 + Math.random() * 0.12; this.dust.emit(_v2, _v, 3.6 + Math.random() * 2, 1.5 + Math.random() * 1.2, g, g, g * 1.03, 0.62, -0.03, 0.5, 0.25); } }
     if (this.smokes.length && this.smokes[0].until < this.clock) this.smokes.shift();
+    this.updateFires(dt);
     this.dust.update(dt); this.sparks.update(dt);
     if (this.muzzleT > 0) { this.muzzleT -= dt; if (this.muzzleT <= 0) this.muzzleLight.intensity = 0; }
     for (const t of this.tracers) {

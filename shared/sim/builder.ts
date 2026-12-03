@@ -20,11 +20,14 @@ export interface LightSpot { pos: THREE.Vector3; color: number; intensity: numbe
 export interface ShaftSpot { pos: THREE.Vector3; w: number; h: number; normal: THREE.Vector3 }
 export interface TargetSpot { pos: THREE.Vector3; rotY: number; group: string }
 export interface Site { name: string; min: THREE.Vector3; max: THREE.Vector3; center: THREE.Vector3 }
+/** Things that catch fire when shot: petrol cans burn, barrels burn longer, gas bottles burn then explode. */
+export interface FuelSpot { pos: THREE.Vector3; kind: 'can' | 'barrel' | 'tank'; r: number; obj: THREE.Object3D }
+const FUEL: Record<string, { kind: FuelSpot['kind']; h: number; r: number }> = { metal_jerrycan: { kind: 'can', h: 0.24, r: 0.42 }, Barrel_01: { kind: 'barrel', h: 0.45, r: 0.55 }, propane_tank: { kind: 'tank', h: 0.35, r: 0.42 } };
 export interface LevelData {
   /** Spawn points: team 0 (blue / attackers), team 1 (orange / defenders in the open), def (defenders inside for bomb mode), ffa (anywhere). */
   spawns: { t0: THREE.Vector3[]; t1: THREE.Vector3[]; def: THREE.Vector3[]; ffa: THREE.Vector3[] }; sites: Site[];
   glass: GlassSpot[]; lights: LightSpot[]; shafts: ShaftSpot[]; statics: THREE.Mesh[]; props: THREE.Object3D[];
-  doors: DoorSpot[]; breakables: BreakSpot[]; visuals: VisualBatch[]; decor: (() => THREE.Object3D)[];
+  fuel: FuelSpot[]; doors: DoorSpot[]; breakables: BreakSpot[]; visuals: VisualBatch[]; decor: (() => THREE.Object3D)[];
   group: THREE.Group;
   collider: THREE.Mesh; bvh: MeshBVH; surfAttr: Uint8Array;
   targets: TargetSpot[];
@@ -46,7 +49,7 @@ export class LevelBuilder {
   private visual = new Map<MatName, THREE.BufferGeometry[]>();
   private visualNoShadow = new Map<MatName, THREE.BufferGeometry[]>();
   private col: THREE.BufferGeometry[] = [];
-  glassSpots: GlassSpot[] = []; lights: LightSpot[] = []; shafts: ShaftSpot[] = []; props: THREE.Object3D[] = [];
+  glassSpots: GlassSpot[] = []; lights: LightSpot[] = []; shafts: ShaftSpot[] = []; props: THREE.Object3D[] = []; fuel: FuelSpot[] = [];
   /** Extra vertices on big surfaces so baked light can vary smoothly across them. */
   tess = 0.9;
 
@@ -150,6 +153,7 @@ export class LevelBuilder {
     if (o.rot) obj.rotation.copy(o.rot); else obj.rotation.y = rotY;
     obj.updateMatrixWorld(true);
     if (this.host) { this.group.add(obj); this.props.push(obj); }
+    const fk = FUEL[name]; if (fk) this.fuel.push({ pos: new THREE.Vector3(x, y + fk.h * s, z), kind: fk.kind, r: fk.r * s, obj });
     const bb = (BOUNDS as unknown as Record<string, number[]>)[name];
     if (o.collide !== false && bb) {
       const m = new THREE.Matrix4().multiplyMatrices(obj.matrixWorld, new THREE.Matrix4().makeTranslation((bb[0] + bb[3]) / 2, (bb[1] + bb[4]) / 2, (bb[2] + bb[5]) / 2));
@@ -197,7 +201,7 @@ export class LevelBuilder {
     return {
       group: this.group, collider, bvh, surfAttr: colGeo.attributes.surf.array as Uint8Array,
       targets: this.targets, spawn: this.spawn, spawns: this.spawns, sites: this.sites, glass: this.glassSpots, lights: this.lights, shafts: this.shafts, statics: [], props: this.props, bounds: colGeo.boundingBox!.clone(),
-      doors: this.doors, breakables: this.breakables, visuals, decor: this.decorFns,
+      fuel: this.fuel, doors: this.doors, breakables: this.breakables, visuals, decor: this.decorFns,
     };
   }
 }
