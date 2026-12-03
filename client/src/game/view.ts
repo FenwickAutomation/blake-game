@@ -20,7 +20,7 @@ export function hudView(s: MatchState, me: ActorState, sites: Site[]): MatchHud 
     else for (const site of sites) h.markers.push({ pos: site.center.clone().setY(site.min.y + 1.4), label: site.name });
     const by = s.actors.find((a) => a.id === b.by);
     if (by && b.progress > 0 && (by.id === me.id || by.team === me.team || b.action === 'plant')) h.progress = { label: (by.id === me.id ? '' : by.name + ' ') + (b.action === 'plant' ? 'PLANTING' : 'DEFUSING'), value: b.progress };
-    if (s.phase === 'prep') h.sub = `GET READY · ${Math.ceil(s.phaseT)}`;
+    if (s.phase === 'prep') h.sub = s.phaseT > 5.5 ? (me.team === s.attackTeam ? `DEFENDERS ARE FORTIFYING · ${Math.ceil(s.phaseT)}` : `SETUP PHASE · BARRICADE THE SITE · ${Math.ceil(s.phaseT)}`) : `GET READY · ${Math.ceil(s.phaseT)}`;
   }
   return h;
 }

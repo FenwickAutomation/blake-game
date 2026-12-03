@@ -13,7 +13,8 @@ import { v3, type ActorState, type Ev, type MatchResult, type MatchState, type N
 
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const PERSONALITIES: Personality[] = ['anchor', 'rusher', 'anchor', 'sniper', 'rusher'];
-export const PLANT_TIME = 4.5, DEFUSE_TIME = 5.5, FUSE = 40, ROUND_TIME = 150;
+export const PREP_TIME = 30;
+const PLANT_TIME = 4.5, DEFUSE_TIME = 5.5, FUSE = 40, ROUND_TIME = 150;
 const compass = (dx: number, dz: number) => ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(((Math.atan2(dx, -dz) * 180 / Math.PI + 360) % 360) / 45) % 8];
 
 /** The moving body of a real player. The game (or the server) owns it; the match reads it and hurts it. */
@@ -121,7 +122,10 @@ export class Match {
     this.round++; if (this.round === this.wins) this.attackTeam = 1;
     const b = this.bomb; b.planted = false; b.progress = 0; b.action = ''; b.by = null;
     this.attackSite = Math.random() < 0.5 ? 0 : 1; this.guard.clear(); this.roam.clear(); this.nades = []; this.smokes = []; this.world.reset();
-    this.fires = []; this.spawnAll(); this.phase = 'prep'; this.phaseT = 5; this.clock = ROUND_TIME; this.frozen = true;
+    this.fires = []; this.spawnAll(); this.phase = 'prep'; this.clock = ROUND_TIME; this.frozen = true; this.botBarred = false;
+    // setup phase: defenders get 30 seconds to move about and fortify while attackers wait outside
+    this.phaseT = this.humans.some((h) => h.team !== this.attackTeam) ? PREP_TIME : 10;
+    for (const c of this.all) if (c.team === this.attackTeam) this.shield.set(c.id, this.time + this.phaseT + 1.5);
     this.out.push({ t: 'banner', k: 'round', a: this.round, b: this.attackTeam, c: this.round === this.wins ? 'swap' : '' });
   }
   private endRound(winner: number, why: string) {
@@ -134,6 +138,7 @@ export class Match {
   // ------------------------------------------------------------------ shooting + damage
   /** Fire one or more bullets. Handles walls, doors, penetration and hits, and reports the effects. */
   shoot(shooter: Combatant, origin: THREE.Vector3, dirs: THREE.Vector3[], def: WeaponDef, muzzle: THREE.Vector3, suppressed: boolean) {
+    if (this.frozen) return; // no firing during the countdown or setup phase
     const world = this.world; this.shield.delete(shooter.id);
     this.sound(origin, suppressed ? 14 : 60, shooter);
     const ends: V3[] = [];
@@ -183,10 +188,13 @@ export class Match {
   private dealt = new Map<number, Map<number, { amt: number; t: number }>>(); private lastBuild = new Map<number, number>();
   /** Put a smashed barricade back up (like barricading a doorway). */
   barricade(c: Combatant) {
-    if (!c.alive || this.frozen || this.time - (this.lastBuild.get(c.id) ?? -9) < 2.5) return false;
+    if (!c.alive || this.held(c) || this.time - (this.lastBuild.get(c.id) ?? -9) < 2.5) return false;
     const w = this.world; let best = -1, bd = 2.3;
     for (let i = 0; i < w.brks.length; i++) { const k = w.brks[i]; if (k.alive) continue; const d = Math.hypot(k.pos.x - c.pos.x, k.pos.z - c.pos.z); if (d < bd && Math.abs(k.pos.y - c.pos.y) < 2.2) { bd = d; best = i; } }
-    if (best < 0) return false; const k = w.brks[best];
+    if (best < 0) { // no smashed barricade here: nail the nearest closed door shut instead
+      const di = w.doorNear(c.pos, 2); if (di < 0 || !w.barDoor(di)) return false; this.lastBuild.set(c.id, this.time); c.score += 10; this.sound(c.pos, 14, c); return true;
+    }
+    const k = w.brks[best];
     for (const o of this.all) if (o.alive && Math.hypot(o.pos.x - k.pos.x, o.pos.z - k.pos.z) < 0.75 && Math.abs(o.pos.y - k.pos.y) < 2.2) return false; // someone is standing in the way
     this.lastBuild.set(c.id, this.time); w.repairBreakable(best); c.score += 10; this.sound(k.pos, 14, c); return true;
   }
@@ -215,8 +223,18 @@ export class Match {
     return 'world';
   }
   /** Use whatever is in front: currently doors. */
-  useDoor(c: Combatant): boolean { const i = this.world.doorNear(c.pos); if (i < 0) return false; this.world.useDoor(i, c.pos); this.sound(c.pos, 8, c); return true; }
+  useDoor(c: Combatant): boolean { if (this.held(c)) return false; const i = this.world.doorNear(c.pos); if (i < 0) return false; this.world.useDoor(i, c.pos); this.sound(c.pos, 8, c); return true; }
 
+  private botBarred = false;
+  /** True while this soldier may not move or act (round countdown). Defenders are free during the setup phase. */
+  held(c: Combatant) { return this.frozen && !(this.phase === 'prep' && this.cfg.mode === 'bomb' && c.team !== this.attackTeam); }
+  /** The fire (if any) burning at this spot. */
+  fireAt(p: THREE.Vector3, pad = 0) { for (const f of this.fires) if (Math.hypot(p.x - f.pos.x, p.z - f.pos.z) < f.r + pad && Math.abs(p.y - f.pos.y) < 2.2) return f; return null; }
+  /** Defending bots nail a couple of doors shut near each site before the round starts. */
+  private botFortify() {
+    if (this.botBarred || this.phaseT > 6 || !this.bots.some((b) => b.alive && b.team !== this.attackTeam)) return; this.botBarred = true;
+    const w = this.world; for (const s of w.data.sites) { const near = w.doors.map((d, i) => ({ i, d: Math.hypot(d.hinge.x - s.center.x, d.hinge.z - s.center.z) })).filter((x) => x.d < 9 && w.doors[x.i].bar === 0 && w.doors[x.i].target === 0 && !w.doors[x.i].broken).sort((a, b) => a.d - b.d); if (near[0]) w.barDoor(near[0].i); }
+  }
   // ------------------------------------------------------------------ fire
   private fires: { pos: THREE.Vector3; r: number; until: number; owner: Combatant | null; boom: boolean; tick: number }[] = [];
   /** A bullet or blast reached something flammable. */
@@ -376,7 +394,7 @@ export class Match {
     this.time += dt; const mode = this.cfg.mode;
     if (this.ended) return;
     this.world.update(dt); this.updateNades(dt);
-    if (!this.frozen) { for (const b of this.bots) b.update(dt, false); this.botAbilities(dt); }
+    for (const b of this.bots) if (!this.held(b)) b.update(dt, false); if (!this.frozen) this.botAbilities(dt); else if (this.phase === 'prep') this.botFortify();
     this.updateFires(dt);
     // field medic perk: slowly recover to 60
     for (const c of this.all) if (c.alive && c.op.perk === 'regen' && c.health < 60 && this.time - c.lastHurt > 5) c.health = Math.min(60, c.health + dt * 4);

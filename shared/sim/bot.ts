@@ -244,15 +244,21 @@ export class Bot implements Combatant {
     if (this.reloadT > 0) { this.reloadT -= dt; if (this.reloadT <= 0) this.ammo = this.def.mag; }
     // ---- move along the path
     const nav = this.level.nav; let moving = false; const sp = this.moveSpeed * (this.wantCrouch ? 0.45 : 1) * (this.reloadT > 0 ? 0.85 : 1);
-    if (this.path && this.pathI < this.path.length) {
+    const burning = m.fireAt(this.pos, 0.9);
+    if (burning) { // standing in or right next to a fire: get out of it
+      _a.set(this.pos.x - burning.pos.x, 0, this.pos.z - burning.pos.z); if (_a.lengthSq() < 0.01) _a.set(Math.sin(this.id), 0, Math.cos(this.id)); _a.normalize().multiplyScalar(this.moveSpeed * 1.15 * dt); _b.copy(this.pos).add(_a);
+      const fy = nav.floor(_b); if (fy != null) { this.pos.x = _b.x; this.pos.z = _b.z; this.pos.y += (fy - this.pos.y) * Math.min(1, dt * 14); moving = true; } this.path = null; this.repathT = 0.5; this.cover = null;
+    } else if (this.path && this.pathI < this.path.length) {
       const wp = this.path[this.pathI]; _a.set(wp.x - this.pos.x, 0, wp.z - this.pos.z); const d = _a.length();
       if (d < 0.22) this.pathI++;
       else {
         _a.multiplyScalar(Math.min(sp * dt, d) / d); _b.copy(this.pos).add(_a);
         // a closed door or barricade in the way: open the door, or smash through the barricade
         const blk = this.level.blocker(this.pos, _c.copy(this.pos).addScaledVector(_a, 0.5 / Math.max(1e-4, _a.length())));
-        if (blk) {
-          if (blk.kind === 'door') { const door = this.level.doors[blk.i]; if (door.target === 0 && m.time > this.blockT) { this.blockT = m.time + 0.9; this.level.useDoor(blk.i, this.pos, this.alert > 0.7 && this.personality === 'rusher', true); m.sound(this.pos, 9, this); } }
+        if (m.fireAt(_b, 1.1)) { /* the way ahead is burning: wait for it to die down */ if (m.time > this.blockT) { this.blockT = m.time + 1.5; this.path = null; this.repathT = 1.2; } }
+        else if (blk) {
+          if (blk.kind === 'door' && this.level.doors[blk.i].bar > 0) { if (m.cfg.mode === 'bomb' && this.team !== m.attackTeam) { this.path = null; this.repathT = 2.5; } /* defenders leave their own barricades alone */ else if (m.time > this.blockT) { this.blockT = m.time + 0.6; m.melee(this, this.eye(new THREE.Vector3()), new THREE.Vector3(-Math.sin(this.aimYaw), -0.25, -Math.cos(this.aimYaw)).normalize()); } }
+          else if (blk.kind === 'door') { const door = this.level.doors[blk.i]; if (door.target === 0 && m.time > this.blockT) { this.blockT = m.time + 0.9; this.level.useDoor(blk.i, this.pos, this.alert > 0.7 && this.personality === 'rusher', true); m.sound(this.pos, 9, this); } }
           else if (m.time > this.blockT) { this.blockT = m.time + 0.45; m.melee(this, this.eye(new THREE.Vector3()), new THREE.Vector3(-Math.sin(this.aimYaw), -0.25, -Math.cos(this.aimYaw)).normalize()); }
         } else { const fy = nav.floor(_b); if (fy != null) { this.pos.x = _b.x; this.pos.z = _b.z; this.pos.y += (fy - this.pos.y) * Math.min(1, dt * 14); moving = true; } else { this.path = null; this.repathT = 0; } }
       }

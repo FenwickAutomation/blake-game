@@ -32,6 +32,7 @@ export class Menu {
       { id: 'loadout', label: 'LOADOUT', run: () => this.showLoadout(true) },
       { id: 'ops', label: 'OPERATORS', run: () => this.showLoadout(true, 'ops') },
       { id: 'settings', label: 'SETTINGS', run: () => this.toggle('settings', this.titlePanel) },
+      { id: 'help', label: 'HOW TO PLAY', run: () => this.toggle('help', this.titlePanel) },
       { id: 'stats', label: 'STATS', run: () => this.toggle('stats', this.titlePanel) },
       { id: 'credits', label: 'CREDITS', run: () => this.toggle('credits', this.titlePanel) },
       { id: 'quit', label: 'QUIT', run: () => this.toggle('quit', this.titlePanel) },
@@ -90,12 +91,12 @@ export class Menu {
     if (was === kind) { this.audio.ui('back'); return; }
     this.open = kind; this.render(kind, panel);
     panel.classList.add('open'); panel.scrollTop = 0;
-    const id = { settings: panel === this.titlePanel ? 'settings' : 'psettings', credits: 'credits', quit: 'quit', play: 'play', mp: 'mp', stats: 'stats' }[kind]!;
+    const id = { settings: panel === this.titlePanel ? 'settings' : 'psettings', credits: 'credits', quit: 'quit', play: 'play', mp: 'mp', stats: 'stats', help: 'help' }[kind]!;
     document.querySelector(`.mi[data-id="${id}"]`)?.classList.add('active');
   }
   private render(kind: string, panel: HTMLElement) {
     panel.innerHTML = '';
-    if (kind === 'play') this.playPanel(panel); else if (kind === 'mp') this.mpPanel(panel); else if (kind === 'stats') this.statsPanel(panel); else if (kind === 'settings') this.settingsPanel(panel); else if (kind === 'credits') this.creditsPanel(panel); else this.quitPanel(panel);
+    if (kind === 'play') this.playPanel(panel); else if (kind === 'mp') this.mpPanel(panel); else if (kind === 'stats') this.statsPanel(panel); else if (kind === 'settings') this.settingsPanel(panel); else if (kind === 'credits') this.creditsPanel(panel); else if (kind === 'help') this.helpPanel(panel); else this.quitPanel(panel);
   }
 
   // ------------------------------------------------------------------ operation setup
@@ -292,6 +293,31 @@ export class Menu {
       <h4>FONTS (SIL OPEN FONT LICENSE)</h4><ul><li><b>Rajdhani</b> — Indian Type Foundry</li><li><b>Inter</b> — Rasmus Andersson</li></ul>
       <h4>TECHNOLOGY (MIT LICENSE)</h4><ul><li><b>three.js</b> — 3D engine</li><li><b>three-mesh-bvh</b> — collisions</li><li><b>postprocessing</b> (pmndrs) &amp; <b>N8AO</b> — screen effects</li><li><b>Basis Universal</b> — texture compression (Apache 2.0)</li><li><b>Vite</b>, <b>TypeScript</b>, <b>ws</b></li></ul>
       <h4>WEAPONS &amp; SOUND</h4><p>All weapons, arms and targets are modelled by the game's own code, and every sound effect and the music are generated live by its built-in synthesiser.</p>`);
+  }
+  private helpPanel(p: HTMLElement) {
+    const k = (id: keyof typeof settings.binds) => `<kbd>${keyName(settings.binds[id])}</kbd>`;
+    p.insertAdjacentHTML('beforeend', `<h3>HOW TO PLAY</h3><div class="sub">FIELD MANUAL</div>
+      <h4>GAME MODES</h4>
+      <ul><li><b>Bomb</b> — Attackers must plant the bomb at site A or B. Defenders start inside and get <b>30 seconds</b> to barricade before the attackers can move. One life per round. Teams swap sides.</li>
+      <li><b>Team Deathmatch</b> — Two teams, respawns on, first team to the score limit wins.</li>
+      <li><b>Free For All</b> — Everyone for themselves.</li></ul>
+      <h4>MOVING &amp; SHOOTING</h4>
+      <ul><li>Move with <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>. Lean with ${k('leanLeft')} and ${k('leanRight')} to peek round corners.</li>
+      <li>Hold right mouse to aim. Fire in short bursts to control recoil.</li>
+      <li>Crouch with ${k('crouch')} to steady your aim. Walking is quiet, sprinting is loud.</li>
+      <li>Headshots do far more damage. Armour soaks up body shots.</li></ul>
+      <h4>DOORS &amp; BARRICADES</h4>
+      <ul><li>${k('interact')} opens and closes doors. ${k('melee')} kicks them open.</li>
+      <li>Hold ${k('barricade')} at a closed door to nail it shut. It takes three kicks to break down.</li>
+      <li>Hold ${k('interact')} beside a smashed window to board it back up.</li></ul>
+      <h4>GADGETS &amp; ABILITIES</h4>
+      <ul><li>${k('grenade')} throws your gadget, ${k('gadget')} swaps between them.</li>
+      <li>${k('ability')} uses your operator's special ability. It recharges over time.</li>
+      <li>Shooting fuel cans and barrels starts a fire. Stay out of the flames.</li></ul>
+      <h4>TEAMWORK</h4>
+      <ul><li>${k('ping')} marks a spot for your team. ${k('chat')} opens text chat online.</li>
+      <li>Hold ${k('scoreboard')} to see the scoreboard.</li></ul>
+      <p>Every key can be changed in Settings.</p>`);
   }
   private quitPanel(p: HTMLElement) {
     p.insertAdjacentHTML('beforeend', '<h3>QUIT</h3><div class="sub">Thanks for playing LEWIS SIEGE.</div><p>This game runs in your browser, so to quit just close this tab. Your settings, loadout and best times are saved automatically.</p>');

@@ -93,7 +93,7 @@ export class Room {
         // movement checks: not too fast, not through a wall, not flying
         let ok = dist <= MAX_SPEED * dt + 0.6 && dy < 1.6 * Math.max(dt, 0.1) + 0.9;
         if (ok && dist > 0.05) { const a = new THREE.Vector3(b.pos.x, b.pos.y + 1.0, b.pos.z), d = new THREE.Vector3(to.x - b.pos.x, 0, to.z - b.pos.z).normalize(); if (this.world!.rayStatic(a, d, dist)) ok = Math.abs(dy) > 0.25; } // stairs and vaults change height
-        if (ok && !match.frozen) { b.speed2d = dt > 0 ? Math.min(MAX_SPEED, dist / Math.max(dt, 0.03)) : 0; b.pos.copy(to); } else if (!ok) b.corr = [b.pos.x, b.pos.y, b.pos.z];
+        if (ok && !match.held(h)) { b.speed2d = dt > 0 ? Math.min(MAX_SPEED, dist / Math.max(dt, 0.03)) : 0; b.pos.copy(to); } else if (!ok) b.corr = [b.pos.x, b.pos.y, b.pos.z];
         b.yaw = num(m.yaw, -1e3, 1e3); b.pitch = num(m.pitch, -1.6, 1.6); b.crouch = num(m.cr, 0, 1); b.lean = num(m.ln, -1, 1); b.setEye();
         if (typeof m.w === 'string' && WEAPONS[m.w]) h.weaponId = m.w; h.lightOn = !!m.l;
         if (b.speed2d > 0.5 && m.sp > 0) { /* footstep noise for bots */ const loud = num(m.sp, 0, 1.4); if (Math.random() < dt * 2.4) match.footstep(h, loud); }
@@ -111,7 +111,7 @@ export class Room {
       case 'melee': if (match && h && h.alive && !match.frozen && vec(m.o) && vec(m.d)) { const o = V(m.o); if (o.distanceTo(c.body.eye) > 1.6) o.copy(c.body.eye); match.melee(h, o, V(m.d).normalize()); } break;
       case 'act': if (match && h && (m.a === 'plant' || m.a === 'defuse')) match.interact(h, m.a); else if (match && h && m.a === 'barricade') match.barricade(h); break;
       case 'abil': if (match && h && h.alive && vec(m.o) && vec(m.d)) { const o = V(m.o); if (o.distanceTo(c.body.eye) > 1.6) o.copy(c.body.eye); match.ability(h, o, V(m.d).normalize()); } break;
-      case 'door': if (match && h && h.alive && !match.frozen) match.useDoor(h); break;
+      case 'door': if (match && h && h.alive) match.useDoor(h); break;
       case 'nade': { const now = Date.now(); if (match && h && h.alive && vec(m.o) && vec(m.d) && now - c.lastNade > 500) { c.lastNade = now; const o = V(m.o); if (o.distanceTo(c.body.eye) > 1.6) o.copy(c.body.eye); match.throwNade(h, m.kind, o, V(m.d).normalize()); } break; }
       case 'mark': if (match && h && h.alive && vec(m.p)) match.ping(h, V(m.p), m.kind === 'enemy' ? 'enemy' : 'here'); break;
     }

@@ -9,7 +9,7 @@ import type { MapDef } from '../maps';
 import type { Ev } from './events';
 
 export interface RayHit { point: THREE.Vector3; normal: THREE.Vector3; dist: number; surf: Surface; /** the ray started inside something */ back: boolean; /** set when a door / barricade was hit: which one and how thick it is along the ray */ dyn?: { kind: 'door' | 'brk'; i: number; thin: number } }
-export interface Door { hinge: THREE.Vector3; width: number; height: number; rotY: number; swing: number; open: number; target: number; speed: number; broken: boolean }
+export interface Door { hinge: THREE.Vector3; width: number; height: number; rotY: number; swing: number; open: number; target: number; speed: number; broken: boolean; /** hits left before a barricaded door gives way (0 = not barricaded) */ bar: number }
 export interface Breakable { pos: THREE.Vector3; half: THREE.Vector3; rotY: number; hp: number; max: number; alive: boolean }
 interface Pane { pos: THREE.Vector3; n: THREE.Vector3; r: THREE.Vector3; w: number; h: number; broken: boolean }
 const _ray = new THREE.Ray(), _v = new THREE.Vector3(), _o = new THREE.Vector3(), _d = new THREE.Vector3(), _c = new THREE.Vector3();
@@ -24,12 +24,12 @@ export class SimWorld {
   constructor(public info: MapDef, host: BuilderHost | null = null) {
     const b = new LevelBuilder(host); info.build(b); this.data = b.build();
     for (const g of this.data.glass) this.panes.push({ pos: g.pos, n: new THREE.Vector3(Math.sin(g.rotY), 0, Math.cos(g.rotY)), r: new THREE.Vector3(Math.cos(g.rotY), 0, -Math.sin(g.rotY)), w: g.w, h: g.h, broken: false });
-    for (const d of this.data.doors) this.doors.push({ ...d, open: 0, target: 0, speed: 4, broken: false });
+    for (const d of this.data.doors) this.doors.push({ ...d, open: 0, target: 0, speed: 4, broken: false, bar: 0 });
     for (const k of this.data.breakables) this.brks.push({ pos: k.pos, half: k.size.clone().multiplyScalar(0.5), rotY: k.rotY, hp: k.hp, max: k.hp, alive: true });
     this.nav = new NavGrid(this, this.data.spawn.pos);
   }
   /** Put doors, barricades and glass back the way they started (new round). */
-  reset() { for (const d of this.doors) { d.open = d.target = 0; d.broken = false; } for (const k of this.brks) { k.hp = k.max; k.alive = true; } for (const p of this.panes) p.broken = false; this.lit = []; }
+  reset() { for (const d of this.doors) { d.open = d.target = 0; d.broken = false; d.bar = 0; } for (const k of this.brks) { k.hp = k.max; k.alive = true; } for (const p of this.panes) p.broken = false; this.lit = []; }
 
   // ------------------------------------------------------------------ rays
   /** First solid scenery a ray hits (ignores doors and barricades). */
@@ -106,10 +106,13 @@ export class SimWorld {
   /** Open / close a door. It swings away from whoever uses it. */
   useDoor(i: number, from: THREE.Vector3, kick = false, force?: boolean) {
     const d = this.doors[i]; if (!d || d.broken) return;
+    if (d.bar > 0) { if (!kick) return; d.bar--; this.emit({ t: 'door', i, open: d.target, kick: true, sw: d.swing, bar: d.bar }); if (d.bar > 0) return; } // barricaded: takes three kicks
     const open = force ?? (d.target === 0);
     if (open) { const nx = Math.sin(d.rotY), nz = Math.cos(d.rotY); const side = (from.x - d.hinge.x) * nx + (from.z - d.hinge.z) * nz; d.swing = side > 0 ? -1 : 1; d.open = Math.abs(d.open); d.target = OPEN; } else d.target = 0;
-    d.speed = kick ? 13 : 4.2; this.emit({ t: 'door', i, open: d.target, kick, sw: d.swing });
+    d.speed = kick ? 13 : 4.2; this.emit({ t: 'door', i, open: d.target, kick, sw: d.swing, bar: 0 });
   }
+  /** Nail a closed door shut. */
+  barDoor(i: number) { const d = this.doors[i]; if (!d || d.broken || d.bar > 0 || d.target !== 0) return false; d.bar = 3; this.emit({ t: 'door', i, open: 0, kick: false, sw: d.swing, bar: 3 }); return true; }
   breakDoor(i: number) { const d = this.doors[i]; if (!d || d.broken) return; d.broken = true; this.emit({ t: 'door', i, open: -1, kick: true }); }
   damageBreakable(i: number, dmg: number, at: THREE.Vector3 | null) {
     const k = this.brks[i]; if (!k || !k.alive) return; k.hp -= dmg; if (k.hp <= 0) { k.hp = 0; k.alive = false; }
@@ -147,15 +150,15 @@ export class SimWorld {
   light(_p: THREE.Vector3): number { return 1; }
   /** Online play: copy a change the server reported into this copy of the world (without reporting it again). */
   applyEv(e: Ev) {
-    if (e.t === 'door') { const d = this.doors[e.i]; if (!d) return; if (e.open < 0) d.broken = true; else { if (e.sw) d.swing = e.sw; if (e.open > 0) d.open = Math.abs(d.open); d.target = e.open; d.speed = e.kick ? 13 : 4.2; } }
+    if (e.t === 'door') { const d = this.doors[e.i]; if (!d) return; if (e.bar != null) d.bar = e.bar; if (e.open < 0) d.broken = true; else { if (e.sw) d.swing = e.sw; if (e.open > 0) d.open = Math.abs(d.open); d.target = e.open; d.speed = e.kick ? 13 : 4.2; } }
     else if (e.t === 'brk') { const k = this.brks[e.i]; if (k) { k.hp = e.hp; k.alive = e.hp > 0; } }
     else if (e.t === 'glass') { const g = this.panes[e.i]; if (g) g.broken = true; }
     else if (e.t === 'fire') this.lit[e.i] = true;
   }
   /** Compact description of everything that has changed, for players who join part-way through. */
-  dynState() { return { doors: this.doors.map((d) => [d.broken ? -1 : d.target, d.swing]), brks: this.brks.map((k) => k.hp), glass: this.panes.map((p) => (p.broken ? 1 : 0)) }; }
+  dynState() { return { doors: this.doors.map((d) => [d.broken ? -1 : d.target, d.swing, d.bar]), brks: this.brks.map((k) => k.hp), glass: this.panes.map((p) => (p.broken ? 1 : 0)) }; }
   applyDynState(s: { doors: number[][]; brks: number[]; glass: number[] }) {
-    s.doors.forEach(([t, sw], i) => { const d = this.doors[i]; if (!d) return; d.broken = t < 0; d.target = d.open = Math.max(0, t); d.swing = sw; });
+    s.doors.forEach(([t, sw, bar], i) => { const d = this.doors[i]; if (!d) return; d.bar = bar ?? 0; d.broken = t < 0; d.target = d.open = Math.max(0, t); d.swing = sw; });
     s.brks.forEach((hp, i) => { const k = this.brks[i]; if (k) { k.hp = hp; k.alive = hp > 0; } }); s.glass.forEach((g, i) => { if (this.panes[i]) this.panes[i].broken = !!g; });
   }
 }

@@ -16,7 +16,7 @@ export type Ev =
   | { t: 'explode'; p: V3; kind: NadeKind }
   | { t: 'beep'; p: V3 }
   | { t: 'glass'; i: number; n: V3 }
-  | { t: 'door'; i: number; open: number; kick: boolean; sw?: number }
+  | { t: 'door'; i: number; open: number; kick: boolean; sw?: number; bar?: number }
   | { t: 'brk'; i: number; hp: number; p: V3 | null }
   | { t: 'nade'; id: number; kind: NadeKind; p: V3; v: V3 }
   | { t: 'nadeEnd'; id: number }

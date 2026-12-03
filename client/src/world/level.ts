@@ -75,6 +75,9 @@ export class Level extends SimWorld {
       const g = new THREE.Group(); g.position.copy(d.hinge); const u = { value: lv.bakeAt(d.hinge) }, mat = patchBake(getMaterial(assets, 'doorWood').clone(), u);
       const leaf = new THREE.Mesh(new THREE.BoxGeometry(d.width - 0.02, d.height, 0.045), mat); leaf.position.set(d.width / 2, d.height / 2, 0); leaf.castShadow = true; leaf.receiveShadow = true;
       for (const z of [-0.04, 0.04]) { const k = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), knob); k.position.set(d.width - 0.1, 1.0, z); g.add(k); }
+      const bars = new THREE.Group(); bars.visible = false; g.userData.bars = bars; // planks nailed across a barricaded door
+      for (const [y, tilt] of [[0.62, 0.07], [1.12, -0.05], [1.6, 0.06]]) for (const z of [-0.045, 0.045]) { const pl = new THREE.Mesh(new THREE.BoxGeometry(d.width + 0.22, 0.13, 0.03), mat); pl.position.set(d.width / 2, y, z); pl.rotation.z = tilt; pl.castShadow = true; bars.add(pl); }
+      g.add(bars);
       g.add(leaf); lv.add(g); lv.doorMeshes.push(g);
     }
     // barricades and thin panels that can be smashed
@@ -185,7 +188,7 @@ export class Level extends SimWorld {
       if (this.dust) { const u = this.dust.uniforms; u.uCam.value.copy(cam.position); u.uTime.value = time; u.uScale.value = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)); u.uLight.value = 0.25 + this.light(cam.position) * 0.75; }
       if (this.rain) { const u = this.rain.uniforms; u.uCam.value.copy(cam.position); u.uTime.value = time; u.uOpen.value += ((this.skyAt(cam.position) > 0.25 ? 1 : 0) - u.uOpen.value) * 0.1; }
     }
-    for (let i = 0; i < this.doors.length; i++) { const d = this.doors[i], g = this.doorMeshes[i]; g.visible = !d.broken; g.rotation.y = d.rotY + d.open * d.swing; }
+    for (let i = 0; i < this.doors.length; i++) { const d = this.doors[i], g = this.doorMeshes[i]; g.visible = !d.broken; g.rotation.y = d.rotY + d.open * d.swing; g.userData.bars.visible = d.bar > 0; }
     for (let i = 0; i < this.brks.length; i++) this.brkMeshes[i].visible = this.brks[i].alive;
     for (let i = 0; i < this.panes.length; i++) this.paneMeshes[i].visible = !this.panes[i].broken;
   }

@@ -27,6 +27,13 @@ const TIPS = [
   'Fire in short bursts. The longer you hold the trigger, the harder the rifle kicks.',
   'Crouching with C steadies your aim and makes you a smaller target.',
   'Press F to switch on your weapon light in dark rooms.',
+  'Every operator has a special ability on X. Check the Operators screen to see what yours does.',
+  'Defending the bomb sites? You get 30 seconds before the round to barricade. Hold B at a closed door to nail it shut.',
+  'A barricaded door takes three kicks with V to break down, and everyone nearby will hear it.',
+  'Shoot a fuel can or barrel to start a fire. Flames block a doorway for a few seconds and hurt anyone who walks through.',
+  'Smashed window boards can be rebuilt. Stand next to the frame and hold F.',
+  'Press Enter to type a message to everyone in an online match.',
+  'Stopped a teammate\'s attacker without getting the kill? You still earn an assist.',
 ];
 type Mode = 'loading' | 'menu' | 'game';
 
