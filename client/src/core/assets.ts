@@ -47,9 +47,15 @@ export class Assets {
     }
     return p;
   }
+  /** full-detail geometry -> low-detail stand-in */
+  lods = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
   async loadModels(names: string[]) {
     await Promise.all(names.filter((n) => !this.models.has(n)).map(async (n) => {
-      const g = await this.gltfLoader.loadAsync(`/models/${n}.glb`);
+      const [g, low] = await Promise.all([this.gltfLoader.loadAsync(`/models/${n}.glb`), this.gltfLoader.loadAsync(`/models/lod/${n}.glb`).catch(() => null)]);
+      if (low) { // pair every mesh with its low-detail shape, used when the model is far away
+        const a: THREE.Mesh[] = [], b: THREE.Mesh[] = []; g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) a.push(o as THREE.Mesh); }); low.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) b.push(o as THREE.Mesh); });
+        if (a.length === b.length) a.forEach((m, i) => { if (b[i].geometry.attributes.uv || !m.geometry.attributes.uv) this.lods.set(m.geometry, b[i].geometry); });
+      }
       g.scene.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh) {

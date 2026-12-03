@@ -10,7 +10,7 @@ import { GAME_VERSION } from '../../../shared/protocol';
 function idb(): Promise<IDBDatabase | null> { return new Promise((res) => { try { const r = indexedDB.open('lewis-siege', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => res(r.result); r.onerror = () => res(null); } catch { res(null); } }); }
 async function idbGet<T>(key: string): Promise<T | null> { const db = await idb(); if (!db) return null; return new Promise((res) => { try { const r = db.transaction('kv').objectStore('kv').get(key); r.onsuccess = () => res((r.result as T) ?? null); r.onerror = () => res(null); } catch { res(null); } }); }
 async function idbSet(key: string, v: unknown) { const db = await idb(); if (!db) return; try { const st = db.transaction('kv', 'readwrite').objectStore('kv'); const all = st.getAllKeys(); all.onsuccess = () => { for (const k of all.result) if (String(k).startsWith(key.split(':').slice(0, 2).join(':') + ':') && k !== key) st.delete(k); st.put(v, key); }; } catch { /* storage full or blocked */ } }
-const _cf = new THREE.Vector3(), _cv = new THREE.Vector3(), _cray = new THREE.Ray();
+const _cl = new THREE.Vector3(), _cf = new THREE.Vector3(), _cv = new THREE.Vector3(), _cray = new THREE.Ray();
 import type { MapDef } from '../../../shared/maps';
 export type { RayHit };
 
@@ -22,7 +22,7 @@ export class Level extends SimWorld {
   private probes!: { light: Float32Array; lamp: Float32Array; sky: Float32Array };
   private extras: THREE.Object3D[] = []; private dust: THREE.ShaderMaterial | null = null; private rain: THREE.ShaderMaterial | null = null;
   private scene!: THREE.Scene;
-  private cull: { o: THREE.Object3D; c: THREE.Vector3; r: number; pts: THREE.Vector3[]; seen: number }[] = []; private cullI = 0;
+  private cull: { o: THREE.Object3D; c: THREE.Vector3; r: number; pts: THREE.Vector3[]; seen: number; lod: [THREE.Mesh, THREE.BufferGeometry, THREE.BufferGeometry][]; low: boolean }[] = []; private cullI = 0;
 
   static async load(info: MapDef, assets: Assets, gfx: Gfx, stage: (label: string) => void = () => {}): Promise<Level> {
     const [hdr, sky] = await Promise.all([assets.hdr(info.hdr), assets.textureAsync(info.sky), assets.loadModels(info.models)]);
@@ -51,7 +51,8 @@ export class Level extends SimWorld {
       for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) pts.push(new THREE.Vector3(c.x + sx * hx * 0.85, top, c.z + sz * hz * 0.85));
       pts.push(new THREE.Vector3(c.x + hx + 0.15, c.y, c.z), new THREE.Vector3(c.x - hx - 0.15, c.y, c.z), new THREE.Vector3(c.x, c.y, c.z + hz + 0.15), new THREE.Vector3(c.x, c.y, c.z - hz - 0.15));
       if (lv.skyAt(c) < 0.2) p.traverse((o) => { o.castShadow = false; });
-      lv.cull.push({ o: p, c, r: s.length() / 2, pts, seen: -9 });
+      const lod: [THREE.Mesh, THREE.BufferGeometry, THREE.BufferGeometry][] = []; p.traverse((o) => { const m = o as THREE.Mesh, lo = m.isMesh ? assets.lods.get(m.geometry) : undefined; if (lo) lod.push([m, m.geometry, lo]); });
+      lv.cull.push({ o: p, c, r: s.length() / 2, pts, seen: -9, lod, low: false });
     }
     scene.add(data.group);
 
@@ -201,9 +202,11 @@ export class Level extends SimWorld {
       if (this.rain) { const u = this.rain.uniforms; u.uCam.value.copy(cam.position); u.uTime.value = time; u.uOpen.value += ((this.skyAt(cam.position) > 0.25 ? 1 : 0) - u.uOpen.value) * 0.1; }
     }
     if (cam && this.cull.length) { // occlusion culling: a few pieces of furniture are re-checked each frame
-      cam.getWorldDirection(_cf); const n = Math.min(10, this.cull.length);
+      cam.getWorldDirection(_cf); const n = Math.ceil(this.cull.length / 6); // everything is re-checked every six frames
+      if (_cl.distanceToSquared(cam.position) > 6) for (const q of this.cull) { q.o.visible = true; q.seen = time; } _cl.copy(cam.position); // camera jumped (respawn, spectating): show everything, then re-check
       for (let k = 0; k < n; k++) {
         const q = this.cull[this.cullI = (this.cullI + 1) % this.cull.length]; _cv.copy(q.c).sub(cam.position); const dist = _cv.length();
+        const low = dist > (q.low ? 13 : 16) + q.r * 2; if (low !== q.low) { q.low = low; for (const l of q.lod) l[0].geometry = low ? l[2] : l[1]; } // far away: swap to the low-detail shape
         if (dist < 9 + q.r || _cv.dot(_cf) < -q.r) { q.o.visible = true; q.seen = time; continue; } // close by, or behind the camera (not drawn anyway)
         let vis = false;
         for (const pt of q.pts) { _cray.direction.copy(pt).sub(cam.position); const d = _cray.direction.length(); _cray.direction.divideScalar(d); _cray.origin.copy(cam.position); if (!this.data.bvh.raycastFirst(_cray, THREE.DoubleSide, 0, d - 0.05)) { vis = true; break; } }
