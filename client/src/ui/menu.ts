@@ -257,6 +257,7 @@ export class Menu {
       seg('Colourblind mode', [['off', 'OFF'], ['protan', 'PROTAN'], ['deutan', 'DEUTAN'], ['tritan', 'TRITAN']], () => S.colourblind, (v) => { S.colourblind = v; });
       note('Changes the warning, enemy and team colours to ones that are easier to tell apart.');
       onoff('FPS counter', () => S.showFps, (v) => { S.showFps = v; });
+      onoff('Auto performance (keeps the game smooth)', () => S.autoPerf, (v) => { S.autoPerf = v; saveSettings(); this.act.gfxChanged(); });
     } else if (this.tab === 'graphics') {
       const redo = () => { saveSettings(); this.act.gfxChanged(); const top = p.scrollTop; this.render('settings', p); p.scrollTop = top; };
       const g = <K extends keyof GfxOptions>(k: K, v: GfxOptions[K]) => { S.gfx[k] = v; S.quality = 'custom'; S.qualityAuto = false; redo(); };

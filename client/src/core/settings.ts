@@ -25,7 +25,7 @@ export interface Settings {
   sensitivity: number; adsSensitivity: number; invertY: boolean; fov: number;
   master: number; sfx: number; music: number; voice: number;
   quality: Quality | 'custom'; qualityAuto: boolean; gfx: GfxOptions;
-  leanMode: 'hold' | 'toggle'; crouchMode: 'toggle' | 'hold'; adsMode: 'hold' | 'toggle'; showFps: boolean;
+  leanMode: 'hold' | 'toggle'; crouchMode: 'toggle' | 'hold'; adsMode: 'hold' | 'toggle'; showFps: boolean; autoPerf: boolean;
   crosshair: CrosshairStyle; crosshairColor: string; colourblind: Colourblind;
   binds: Record<Action, string>;
 }
@@ -38,7 +38,7 @@ export const CROSSHAIR_COLORS: Record<string, string> = { White: '#ffffff', Gree
 
 const DEFAULTS: Settings = {
   sensitivity: 6, adsSensitivity: 0.75, invertY: false, fov: 80, master: 0.8, sfx: 1, music: 0.6, voice: 0.8,
-  quality: 'medium', qualityAuto: true, gfx: { ...PRESETS.medium }, leanMode: 'hold', crouchMode: 'toggle', adsMode: 'hold', showFps: false,
+  quality: 'medium', qualityAuto: true, gfx: { ...PRESETS.medium }, leanMode: 'hold', crouchMode: 'toggle', adsMode: 'hold', showFps: false, autoPerf: true,
   crosshair: 'cross', crosshairColor: '#ffffff', colourblind: 'off', binds: { ...DEFAULT_BINDS },
 };
 const KEY = 'lewis-siege:settings:v1';

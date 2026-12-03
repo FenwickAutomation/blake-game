@@ -4,7 +4,7 @@ import {
   BrightnessContrastEffect, HueSaturationEffect, NoiseEffect, BlendFunction, ChromaticAberrationEffect, DepthOfFieldEffect, Effect, EffectAttribute,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
-import { settings, applyPreset, type Quality } from '../core/settings';
+import { settings, applyPreset, onSettingsChanged, store, type GfxOptions, type Quality } from '../core/settings';
 
 /** Guess a sensible graphics preset from the graphics card name. */
 export function detectQuality(gl: WebGLRenderingContext | WebGL2RenderingContext): Quality {
@@ -13,6 +13,7 @@ export function detectQuality(gl: WebGLRenderingContext | WebGL2RenderingContext
   const n = name.toLowerCase();
   if (/swiftshader|llvmpipe|software|basic render/.test(n)) return 'low';
   if (/rtx|rx\s?[67]\d{3}|radeon pro|apple m[1-9]|gtx 1[0-9]{3}|gtx 9[78]0|arc\(tm\) a/.test(n)) return 'high';
+  if (/intel/.test(n) && !/arc|iris\(r\) xe|iris xe/.test(n)) return 'low'; // older built-in laptop graphics
   if (/intel/.test(n) && /hd graphics [2-5]\d{3}|hd graphics\)|gma|\buhd graphics 6[0-2]0/.test(n)) return 'low';
   if (/mali|adreno|powervr/.test(n)) return 'low';
   return 'medium';
@@ -58,14 +59,26 @@ export class Gfx {
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
     if (settings.qualityAuto) applyPreset(detectQuality(r.getContext()));
+    this.tier = Math.min(3, Math.max(0, (Number(store.get('perfTier', 0)) || 0) - 1)); // start one step better than last time, in case last time was a one-off this.gfxKey = JSON.stringify(settings.gfx) + settings.autoPerf;
+    onSettingsChanged(() => { const k = JSON.stringify(settings.gfx) + settings.autoPerf; if (k !== this.gfxKey) { this.gfxKey = k; this.tier = 0; store.set('perfTier', 0); } }); // the player changed the graphics options: start again from what they asked for
     this.applyQuality();
     addEventListener('resize', () => this.resize());
   }
-  get flashShadow() { return settings.gfx.flashShadow; }
+  get flashShadow() { return this.eff().flashShadow; }
+  /** How far the automatic performance system has had to turn things down (0 = nothing). Remembered between visits. */
+  private tier = 0; private gfxKey = '';
+  /** The graphics options actually in use: the player's choice, minus whatever this computer could not keep up with. */
+  private eff(): GfxOptions {
+    const q = { ...settings.gfx }, t = settings.autoPerf ? this.tier : 0;
+    if (t >= 1) { q.ao = 'off'; q.dof = false; q.motionBlur = false; q.flashShadow = false; }
+    if (t >= 2) { q.bloom = false; if (q.shadows !== 'off') q.shadows = 'low'; }
+    if (t >= 3) { q.shadows = 'off'; }
+    return q;
+  }
 
   /** (Re)build the post-processing chain for the current graphics options. */
   applyQuality() {
-    const q = settings.gfx, r = this.renderer, cam = this.camera;
+    const q = this.eff(), r = this.renderer, cam = this.camera; this.warm = performance.now() + 5000;
     this.dyn = 1; r.setPixelRatio(this.basePR());
     this.composer?.dispose();
     const c = this.composer = new EffectComposer(r, { frameBufferType: THREE.HalfFloatType, multisampling: 0 });
@@ -101,14 +114,14 @@ export class Gfx {
   registerSun(l: THREE.DirectionalLight) { this.sun = l; this.configureSun(); }
   private configureSun() {
     const l = this.sun; if (!l) return;
-    const s = settings.gfx.shadows; l.castShadow = s !== 'off';
+    const s = this.eff().shadows; l.castShadow = s !== 'off'; l.shadow.autoUpdate = false; l.shadow.needsUpdate = true;
     const size = s === 'high' ? 4096 : s === 'low' ? 1024 : 2048;
     if (l.shadow.mapSize.x !== size) { l.shadow.mapSize.set(size, size); l.shadow.map?.dispose(); (l.shadow as any).map = null; }
   }
   resize() {
     const w = innerWidth, h = innerHeight;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    this.renderer.setSize(w, h, false); this.composer.setSize(w, h, false);
+    this.renderer.setPixelRatio(Math.max(0.5, this.basePR() * this.dyn)); this.renderer.setSize(w, h, false); this.composer.setSize(w, h, false);
   }
   /** Flash the screen edges red-shifted when hurt. */
   hurt(amount: number) { this.damage = Math.min(1.2, this.damage + 0.35 + amount / 60); }
@@ -132,14 +145,22 @@ export class Gfx {
   }
   // ---- dynamic resolution: if the frame rate drops, draw fewer pixels until it recovers
   private dyn = 1; private dynCap = 1; private winT = 0; private winN = 0; private bad = 0; private good = 0; private goodNeed = 8; private raisedAt = -99;
-  private basePR() { return Math.min(2, Math.min(devicePixelRatio || 1, 2) * settings.gfx.renderScale); }
+  private warm = 0; private frame = 0;
+  /** Pixels per screen pixel. Capped by a pixel budget so a 4K or "retina" screen does not quietly quadruple the work. */
+  private basePR() {
+    const budget = { low: 1.5e6, medium: 2.1e6, high: 2.9e6, ultra: 4.2e6, custom: 2.4e6 }[settings.quality] ?? 2.1e6;
+    return Math.min(devicePixelRatio || 1, 2, Math.sqrt(budget / Math.max(1, innerWidth * innerHeight))) * settings.gfx.renderScale;
+  }
   private setDyn(v: number) { this.dyn = v; this.renderer.setPixelRatio(Math.max(0.5, this.basePR() * v)); this.composer.setSize(innerWidth, innerHeight, false); }
   private adapt() {
-    const now = performance.now(); if (!this.winT || now - this.winT > 4000) { this.winT = now; this.winN = 0; return; } // first frame, or the tab was in the background
+    const now = performance.now(); if (!this.winT || now - this.winT > 4000 || now < this.warm || !document.hasFocus()) { this.winT = now; this.winN = 0; return; } // first frame, or the tab was in the background
     this.winN++; const el = now - this.winT; if (el < 1000) return;
     const fps = this.winN * 1000 / el; this.winT = now; this.winN = 0;
-    if (fps < 47) { this.good = 0; if (++this.bad >= 2 && this.dyn > 0.65) { if (now - this.raisedAt < 6000) this.goodNeed = Math.min(120, this.goodNeed * 2); /* the last step up was too much: wait longer next time */ this.setDyn(Math.max(0.65, this.dyn - (fps < 32 ? 0.2 : 0.1))); this.bad = 0; } }
+    const floor = this.tier >= 3 ? 0.6 : 0.75;
+    if (fps < 40 && this.dyn <= floor + 0.001 && settings.autoPerf && this.tier < 3) { if (++this.slow >= 5) { this.slow = 0; this.bad = 0; this.tier++; store.set('perfTier', this.tier); this.applyQuality(); return; } } else this.slow = 0; // still slow at the lowest resolution: switch off the next most expensive effect
+    if (fps < 47) { this.good = 0; if (++this.bad >= 2 && this.dyn > floor) { if (now - this.raisedAt < 6000) this.goodNeed = Math.min(120, this.goodNeed * 2); /* the last step up was too much: wait longer next time */ this.setDyn(Math.max(floor, this.dyn - (fps < 32 ? 0.15 : 0.1))); this.bad = 0; } }
     else { this.bad = 0; if (fps > 56 && this.dyn < 1 && ++this.good >= this.goodNeed) { this.good = 0; this.raisedAt = now; this.setDyn(Math.min(1, this.dyn + 0.1)); } }
   }
-  render(dt: number) { this.composer.render(dt); this.adapt(); }
+  private slow = 0;
+  render(dt: number) { if (this.sun && (this.frame++ & 1) === 0) this.sun.shadow.needsUpdate = true; /* sun shadows are redrawn every other frame */ this.composer.render(dt); this.adapt(); }
 }

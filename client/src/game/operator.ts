@@ -34,7 +34,20 @@ const _d = new THREE.Vector3();
 class Bone extends THREE.Group {
   private parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
   put(g: THREE.BufferGeometry, m: THREE.Material) { const n = g.index ? g.toNonIndexed() : g; if (!this.parts.has(m)) this.parts.set(m, []); this.parts.get(m)!.push(n); return this; }
-  bake(shadow: boolean) { for (const [m, geos] of this.parts) { const mesh = new THREE.Mesh(mergeGeometries(geos, false)!, m); mesh.castShadow = shadow; mesh.receiveShadow = true; this.add(mesh); } this.parts.clear(); }
+  private full: THREE.Mesh[] = []; private low: THREE.Mesh | null = null;
+  /** Builds the detailed meshes (one per material) and a single merged, vertex-coloured mesh used when far away. */
+  bake(shadow: boolean, lowMat: THREE.Material) {
+    const all: THREE.BufferGeometry[] = [];
+    for (const [m, geos] of this.parts) {
+      const merged = mergeGeometries(geos, false)!, mesh = new THREE.Mesh(merged, m); mesh.castShadow = shadow; mesh.receiveShadow = true; this.add(mesh); this.full.push(mesh);
+      const c = merged.clone(), n = c.attributes.position.count, col = new Float32Array(n * 3), k = (m as THREE.MeshStandardMaterial).color; for (let i = 0; i < n; i++) { col[i * 3] = k.r; col[i * 3 + 1] = k.g; col[i * 3 + 2] = k.b; }
+      c.setAttribute('color', new THREE.BufferAttribute(col, 3)); all.push(c);
+    }
+    const lg = all.length ? mergeGeometries(all, false) : null;
+    if (lg) { this.low = new THREE.Mesh(lg, lowMat); this.low.castShadow = shadow; this.low.receiveShadow = true; this.low.visible = false; this.add(this.low); }
+    this.parts.clear();
+  }
+  setLow(on: boolean) { if (!this.low) return; this.low.visible = on; for (const m of this.full) m.visible = !on; }
 }
 
 export class Operator {
@@ -91,8 +104,12 @@ export class Operator {
     rig.root.traverse((n) => { const m = n as THREE.Mesh; if (m.isMesh) { m.castShadow = false; m.frustumCulled = true; } });
     this.flash = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.38), new THREE.MeshBasicMaterial({ map: FLASH ?? (FLASH = flashTexture()), color: new THREE.Color(5, 3.6, 2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     this.flash.visible = false; rig.muzzle.add(this.flash);
-    for (const b of [hips, spine, head, aim, ...thigh, ...shin]) b.bake(b !== head || true);
+    const lowMat = patchBake(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }), this.light);
+    for (const b of [hips, spine, head, aim, ...thigh, ...shin]) b.bake(true, lowMat);
   }
+  private isLow = false;
+  /** Far-away soldiers are drawn as a handful of merged pieces instead of dozens. */
+  setLow(on: boolean) { if (on === this.isLow) return; this.isLow = on; for (const b of [this.hips, this.spine, this.head, this.aim, ...this.thigh, ...this.shin]) b.setLow(on); }
   /** Small coloured marker above teammates. */
   addMarker(color: number) {
     const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!;

@@ -31,6 +31,7 @@ export class Actors {
       const k = smooth > 0 ? Math.min(1, dt * smooth) : 1, far = (a.x - v.pos.x) ** 2 + (a.z - v.pos.z) ** 2 > 16;
       if (a.alive) { if (far) v.pos.set(a.x, a.y, a.z); else { v.pos.x += (a.x - v.pos.x) * k; v.pos.y += (a.y - v.pos.y) * k; v.pos.z += (a.z - v.pos.z) * k; } v.yaw = wrap(v.yaw + wrap(a.yaw - v.yaw) * k); v.pitch += (a.pitch - v.pitch) * k; }
       v.op.root.position.copy(v.pos); v.op.root.rotation.y = v.yaw;
+      if (cam) { const d2 = (v.pos.x - cam.x) ** 2 + (v.pos.z - cam.z) ** 2; if (d2 > 17 * 17) v.op.setLow(true); else if (d2 < 14 * 14) v.op.setLow(false); }
       { const near = cam ? (v.pos.x - cam.x) ** 2 + (v.pos.z - cam.z) ** 2 < 30 * 30 && this.level.skyAt(v.pos) > 0.12 : true; if (near !== v.shadow) { v.shadow = near; v.op.root.traverse((o) => { if ((o as THREE.Mesh).isMesh && o.userData.cs !== false) { if (o.userData.cs === undefined) o.userData.cs = o.castShadow; o.castShadow = near && o.userData.cs; } }); } }
       v.lightT -= dt; if (v.lightT <= 0) { v.lightT = 0.3 + Math.random() * 0.2; this.level.bakeAt(v.pos, v.op.light.value); }
       v.op.update(dt, { speed: a.speed, crouch: a.crouch > 0.5 ? 1 : 0, aimPitch: v.pitch, lean: a.lean, alert: a.alert, moving: a.speed > 0.4 });
