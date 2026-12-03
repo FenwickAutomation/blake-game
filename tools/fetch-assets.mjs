@@ -11,7 +11,7 @@ import { encodeToKTX2 } from 'ktx2-encoder';
 const SRC = 'assets-src', OUT = 'assets';
 const TEX = ['asphalt_02', 'concrete_floor_worn_001', 'plywood', 'painted_concrete', 'concrete_wall_008', 'corrugated_iron_02', 'metal_plate', 'brown_planks_05', 'rubber_tiles',
   'wood_floor', 'laminate_floor_02', 'floor_tiles_06', 'dirty_carpet', 'white_plaster_02', 'red_brick_03', 'grey_roof_tiles_02', 'leafy_grass', 'garage_floor', 'wood_cabinet_worn_long', 'kitchen_wood', 'weathered_planks', 'concrete_floor_02', 'wood_floor_deck'];
-const HDRI = ['kloofendal_48d_partly_cloudy_puresky'];
+const HDRI = ['kloofendal_48d_partly_cloudy_puresky', 'qwantani_night_puresky', 'kloofendal_overcast_puresky'];
 // name -> [texture size, simplify ratio]
 const MODELS = { wooden_crate_02: [1024, 1], Barrel_01: [1024, 1], concrete_road_barrier: [1024, 0.12], old_tyre: [512, 1], metal_jerrycan: [512, 0.3], wooden_military_crate: [1024, 0.3], ammo_box: [512, 1],
   Sofa_01: [1024, 0.5], sofa_02: [1024, 0.5], ArmChair_01: [1024, 0.5], modern_coffee_table_01: [512, 1], Television_01: [512, 1], wooden_bookshelf_worn: [1024, 0.6], steel_frame_shelves_01: [512, 1],

@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { WEAPONS, defaultAttachments, type Attachments, type LaserColor, type WeaponDef } from '../../../shared/weapons';
 import { buildWeapon } from '../game/gunModels';
+import { Operator } from '../game/operator';
+import type { OperatorDef } from '../../../shared/operators';
 
 export class WeaponPreview {
   private renderer: THREE.WebGLRenderer; private scene = new THREE.Scene(); private cam = new THREE.PerspectiveCamera(28, 2, 0.05, 20);
@@ -37,6 +39,12 @@ export class WeaponPreview {
   private len = 0.8;
   /** Pull the camera back just far enough that the whole weapon fits the view at any rotation. */
   private fit() { const half = this.len / 2 * 1.12, t = Math.tan(THREE.MathUtils.degToRad(this.cam.fov / 2)); this.cam.position.z = Math.max(0.7, half / (t * Math.min(this.cam.aspect, 2.2))); this.cam.lookAt(0, 0, 0); }
+  /** Show an operator standing with their weapon. */
+  setOperator(od: OperatorDef, weapon: WeaponDef, att: Attachments) {
+    if (this.model) { this.pivot.remove(this.model); this.dispose(this.model); }
+    const op = new Operator(od.side === 'atk' ? 0 : 1, weapon, att, od); op.update(0.016, { speed: 0, crouch: 0, aimPitch: 0, lean: 0, alert: 0.35, moving: false });
+    op.root.position.y = -0.95; op.root.rotation.y = Math.PI / 2; this.model = op.root; this.pivot.add(op.root); this.len = 2.3; this.pitch = 0.05; this.fit();
+  }
   start(host: HTMLElement) {
     host.appendChild(this.canvas); this.resize(); cancelAnimationFrame(this.raf); this.last = performance.now();
     const loop = () => {

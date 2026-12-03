@@ -11,6 +11,8 @@ import { Level } from './world/level';
 import { MAPS } from '../../shared/maps';
 import { store } from './core/settings';
 import { Game } from './game/game';
+import { NetSession } from './game/session';
+import type { MatchConfig } from '../../shared/sim/types';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
 import { WeaponPreview } from './ui/preview';
@@ -54,15 +56,16 @@ async function boot() {
     level = await Level.load(def, assets, gfx, (label) => setProgress(label.startsWith('Baking') ? 0.9 + (parseInt(label.slice(13)) || 0) * 0.0008 : 0.88, label));
     gfx.setGrade(def.grade);
     game = new Game(gfx, input, audio, level, hud);
-    game.onMatchEnd = (r) => { ended = true; setTimeout(() => { if (!ended) return; input.unlock(); show('pause', false); pauseShown = false; menu.showEnd(r, game.cfg.mode === 'ffa'); }, 1800); };
+    game.onMatchEnd = (r) => { ended = true; setTimeout(() => { if (!ended) return; input.unlock(); show('pause', false); pauseShown = false; menu.showEnd(r, game.cfg.mode === 'ffa', online); }, 1800); };
     game.setVisible(false);
     // Compile shaders + upload textures up front so the first seconds of play don't stutter.
     menuT = 0; placeMenuCamera(0);
     try { await gfx.renderer.compileAsync(gfx.scene, gfx.camera); } catch { /* optional */ }
     gfx.render(0.016);
-    (window as any).__dbg = { game, gfx, level, loadout, input, get menu() { return menu; }, sim: (sec: number) => { for (let i = 0; i < sec * 60; i++) { time += 1 / 60; game.update(1 / 60, time, true, false); } } };
+    (window as any).__dbg = { game, gfx, level, loadout, input, get menu() { return menu; }, net, sim: (sec: number) => { for (let i = 0; i < sec * 60; i++) { time += 1 / 60; game.update(1 / 60, time, true, false); } } };
   }
-  let pauseShown = false, grace = 0, ended = false, menuT = 0, time = 0;
+  let pauseShown = false, grace = 0, ended = false, menuT = 0, time = 0, online = false;
+  const net = new Net();
   let menu!: Menu;
   for (const id of Object.keys(WEAPONS)) preview.icon(id); // draw the HUD weapon icons once
   try { await loadMap(store.get<{ map?: string }>('match', {}).map ?? 'house'); }
@@ -72,25 +75,35 @@ async function boot() {
 
   // ---- menu ----
   const capture = () => { grace = performance.now() + 900; input.lock(); };
+  /** Go from the menu (or a running game) into a match. Online matches pass what the server sent. */
+  async function deploy(cfg: MatchConfig, on?: { you: number; dyn: { doors: number[][]; brks: number[]; glass: number[] } }) {
+    if (mode === 'loading') { if (on) setTimeout(() => deploy(cfg, on), 800); return; }
+    mode = 'loading'; ended = false; menu.showEnd(null);
+    fade(true); await wait(500);
+    if (cfg.map !== level.info.id) { shown = 0; setProgress(0.05, 'Loading map'); show('loading', true); await wait(350); try { await loadMap(cfg.map); } catch (e) { console.error(e); } setProgress(1, 'Ready'); await wait(250); show('loading', false); }
+    if (on) { for (let i = 0; i < 100 && !net.snap; i++) await wait(100); if (!net.snap || !net.lobby) { mode = 'menu'; fade(false); menu.mpError('Could not join the match. Please try again.'); return; } }
+    menu.closePanels(); menu.showLoadout(false); show('title', false); audio.setMusic(false); audio.setAmbience(true);
+    show('pause', false); pauseShown = false; game.setVisible(true); online = !!on;
+    if (on) { game.start(cfg, new NetSession(net, on.you, level, game.player)); level.applyDynState(on.dyn); net.send({ t: 'ops', atk: loadout.atk, def: loadout.def }); net.send({ t: 'loaded' }); } else game.start(cfg);
+    gfx.baseVignette = 0.5; (document.querySelector('.mi[data-id="restart"]') as HTMLElement).style.display = online ? 'none' : '';
+    show('hud', true); grace = performance.now() + (on ? 2500 : 900); mode = 'game'; fade(false); hud.showControls();
+    if (on && !input.locked) input.lock();
+  }
+  async function toMenu(leave: boolean) {
+    if (mode !== 'game') return; mode = 'loading'; ended = false; menu.showEnd(null);
+    if (online && leave) net.send({ t: 'leave' }); const wasOnline = online; online = false;
+    fade(true); await wait(450); input.unlock(); game.start({ mode: 'training', difficulty: 'regular', teamSize: 1, map: level.info.id });
+    show('pause', false); pauseShown = false; show('hud', false); menu.closePanels(); menu.showLoadout(false); game.setVisible(false);
+    audio.setAmbience(false); audio.setRain(false); audio.setMusic(true); gfx.baseVignette = 0.7; menuT = 0;
+    mode = 'menu'; show('title', true); fade(false);
+    if (wasOnline && !leave && net.lobby) menu.openMp();
+  }
   menu = new Menu(audio, input, preview, {
-    play: async (cfg) => {
-      if (mode === 'loading') return; const fromGame = mode === 'game'; mode = 'loading'; ended = false; menu.showEnd(null);
-      capture(); // must happen right inside the click
-      fade(true); await wait(500);
-      if (cfg.map !== level.info.id) { shown = 0; setProgress(0.05, 'Loading map'); show('loading', true); await wait(350); try { await loadMap(cfg.map); } catch (e) { console.error(e); } setProgress(1, 'Ready'); await wait(250); show('loading', false); }
-      menu.closePanels(); show('title', false); audio.setMusic(false); audio.setAmbience(true);
-      show('pause', false); pauseShown = false; game.setVisible(true); game.start(cfg); gfx.baseVignette = 0.5; void fromGame;
-      show('hud', true); grace = performance.now() + 900; mode = 'game'; fade(false); hud.showControls();
-    },
+    net,
+    play: (cfg) => { if (mode === 'loading') return; capture(); void deploy(cfg); },
     resume: () => { menu.showLoadout(false); capture(); },
     restart: () => { menu.showLoadout(false); game.start(game.cfg); capture(); },
-    quitToMenu: async () => {
-      if (mode !== 'game') return; mode = 'loading'; ended = false; menu.showEnd(null);
-      fade(true); await wait(450); game.start({ mode: 'training', difficulty: 'regular', teamSize: 1, map: level.info.id });
-      show('pause', false); pauseShown = false; show('hud', false); menu.closePanels(); menu.showLoadout(false); game.setVisible(false);
-      audio.setAmbience(false); audio.setMusic(true); gfx.baseVignette = 0.7; menuT = 0;
-      mode = 'menu'; show('title', true); fade(false);
-    },
+    quitToMenu: () => void toMenu(true),
     gfxChanged: () => gfx.applyQuality(),
   });
   // Clicking the game view while the mouse is free captures it again.
@@ -98,7 +111,10 @@ async function boot() {
   const startAudio = () => { audio.start(); if (mode === 'menu') audio.setMusic(true); };
   addEventListener('pointerdown', startAudio); addEventListener('keydown', startAudio);
 
-  const net = new Net();
+  net.onLobby = () => menu.lobbyChanged(); net.onError = (m) => menu.mpError(m);
+  net.onStart = (m) => void deploy(m.cfg, { you: m.you, dyn: m.dyn });
+  net.onEnd = () => { if (online) void toMenu(false); };
+  net.onDrop = () => { if (online) { void toMenu(false); menu.mpError('Lost connection to the server.'); } };
   net.onStatus = (ok) => menu.setNet(ok ? 'on' : 'off', ok ? `Server online · ${net.ping} ms` : 'Server offline · retrying');
   net.connect();
 

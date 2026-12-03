@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { GAME_VERSION, WS_PATH, type ClientMsg, type ServerMsg } from '../shared/protocol';
+import { Lobby } from './rooms';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = '0.0.0.0';
@@ -26,7 +27,7 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
   if (url.pathname === '/health') {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-    res.end(JSON.stringify({ ok: true, version: GAME_VERSION, uptime: Math.round((Date.now() - startedAt) / 1000), players: wss?.clients.size ?? 0 }));
+    res.end(JSON.stringify({ ok: true, version: GAME_VERSION, uptime: Math.round((Date.now() - startedAt) / 1000), players: wss?.clients.size ?? 0, rooms: lobby?.rooms.size ?? 0 }));
     return;
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); res.end(); return; }
@@ -51,16 +52,24 @@ const server = http.createServer((req, res) => {
   });
 });
 
-wss = new WebSocketServer({ server, path: WS_PATH, maxPayload: 64 * 1024 });
+wss = new WebSocketServer({ server, path: WS_PATH, maxPayload: 64 * 1024, perMessageDeflate: true });
 const send = (ws: WebSocket, m: ServerMsg) => { if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
 
+const lobby = new Lobby();
 wss.on('connection', (ws) => {
   send(ws, { t: 'hello', version: GAME_VERSION, online: wss.clients.size });
+  let ping = 0, sent = 0, pid = 0;
+  // measure each player's ping from the server side too (used for lag compensation)
+  const timer = setInterval(() => { if (ws.readyState === WebSocket.OPEN) { sent = Date.now(); pid++; ws.ping(String(pid)); } }, 2000);
+  ws.on('pong', () => { ping = Date.now() - sent; });
   ws.on('message', (raw) => {
     let msg: ClientMsg;
     try { msg = JSON.parse(String(raw)); } catch { return; }
-    if (msg && msg.t === 'ping' && typeof msg.id === 'number') send(ws, { t: 'pong', id: msg.id, online: wss.clients.size });
+    if (!msg || typeof msg.t !== 'string') return;
+    if (msg.t === 'ping') { if (typeof msg.id === 'number') send(ws, { t: 'pong', id: msg.id, online: wss.clients.size }); return; }
+    try { lobby.message(ws, msg, ping); } catch (e) { console.error('message error', e); }
   });
+  ws.on('close', () => { clearInterval(timer); lobby.leave(ws); });
   ws.on('error', () => {});
 });
 

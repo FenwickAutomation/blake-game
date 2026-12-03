@@ -156,7 +156,7 @@ export class Match {
           break;
         }
         if (!wall) { first ??= o.clone().addScaledVector(dir, 200); break; }
-        first ??= wall.point; this.out.push({ t: 'impact', p: v3(wall.point), n: v3(wall.normal), s: SURFACES.indexOf(wall.surf), d: !wall.dyn, q: i < 2 && pass === 0 });
+        first ??= wall.point; this.out.push({ t: 'impact', p: v3(wall.point), n: v3(wall.normal), s: SURFACES.indexOf(wall.surf), d: !wall.dyn, q: i < 2 && pass === 0, by: shooter.id });
         // doors, barricades and thin walls can be shot through
         let thick: number, exit: THREE.Vector3;
         if (wall.dyn) { thick = wall.dyn.thin; exit = wall.point.clone().addScaledVector(dir, thick + 0.01); if (wall.dyn.kind === 'brk') world.damageBreakable(wall.dyn.i, def.damage * power * 0.6, wall.point); }
@@ -260,7 +260,7 @@ export class Match {
   // ------------------------------------------------------------------ sound, light, teamwork
   /** Something made a noise: let every bot within earshot know. */
   sound(pos: THREE.Vector3, radius: number, source: Combatant | null) { if (source && source.op.perk === 'quiet' && radius < 30) radius *= 0.55; for (const b of this.bots) { if (!b.alive || b === source) continue; const r = radius * b.D.hearing, d = b.pos.distanceTo(pos); if (d < r) b.hear(pos, 1 - d / r, source); } }
-  footstep(b: Combatant, loud: number) { this.sound(b.pos, 3 + loud * 13, b); if (b.isBot) this.out.push({ t: 'step', id: b.id, loud }); }
+  footstep(b: Combatant, loud: number) { this.sound(b.pos, 3 + loud * 13, b); this.out.push({ t: 'step', id: b.id, loud }); }
   lightAt(p: THREE.Vector3) { return 0.45 + this.world.light(p) * 0.55; }
   share(b: Bot, e: Combatant) { if (!this.ffa()) this.contacts[b.team] = { pos: e.pos.clone(), time: this.time }; }
   sharedContact(b: Bot) { return this.ffa() ? null : this.contacts[b.team]; }

@@ -108,7 +108,7 @@ export class SimWorld {
     const d = this.doors[i]; if (!d || d.broken) return;
     const open = force ?? (d.target === 0);
     if (open) { const nx = Math.sin(d.rotY), nz = Math.cos(d.rotY); const side = (from.x - d.hinge.x) * nx + (from.z - d.hinge.z) * nz; d.swing = side > 0 ? -1 : 1; d.open = Math.abs(d.open); d.target = OPEN; } else d.target = 0;
-    d.speed = kick ? 13 : 4.2; this.emit({ t: 'door', i, open: d.target, kick });
+    d.speed = kick ? 13 : 4.2; this.emit({ t: 'door', i, open: d.target, kick, sw: d.swing });
   }
   breakDoor(i: number) { const d = this.doors[i]; if (!d || d.broken) return; d.broken = true; this.emit({ t: 'door', i, open: -1, kick: true }); }
   damageBreakable(i: number, dmg: number, at: THREE.Vector3 | null) {
@@ -135,6 +135,12 @@ export class SimWorld {
   update(dt: number) { for (const d of this.doors) if (d.open !== d.target) { const step = d.speed * dt; d.open = Math.abs(d.target - d.open) <= step ? d.target : d.open + Math.sign(d.target - d.open) * step; } }
   /** How bright a spot is (the game works this out properly; the server treats everywhere as lit). */
   light(_p: THREE.Vector3): number { return 1; }
+  /** Online play: copy a change the server reported into this copy of the world (without reporting it again). */
+  applyEv(e: Ev) {
+    if (e.t === 'door') { const d = this.doors[e.i]; if (!d) return; if (e.open < 0) d.broken = true; else { if (e.sw) d.swing = e.sw; if (e.open > 0) d.open = Math.abs(d.open); d.target = e.open; d.speed = e.kick ? 13 : 4.2; } }
+    else if (e.t === 'brk') { const k = this.brks[e.i]; if (k) { k.hp = e.hp; k.alive = e.hp > 0; } }
+    else if (e.t === 'glass') { const g = this.panes[e.i]; if (g) g.broken = true; }
+  }
   /** Compact description of everything that has changed, for players who join part-way through. */
   dynState() { return { doors: this.doors.map((d) => [d.broken ? -1 : d.target, d.swing]), brks: this.brks.map((k) => k.hp), glass: this.panes.map((p) => (p.broken ? 1 : 0)) }; }
   applyDynState(s: { doors: number[][]; brks: number[]; glass: number[] }) {

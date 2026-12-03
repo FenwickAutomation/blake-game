@@ -235,7 +235,7 @@ export class Game {
     const lv = this.level, bake = lv.bakeAt(dead ? cam.position : p.pos, _bake), k = Math.min(1, dt * 5);
     VIEW_LIGHT.value.x += (bake.x - VIEW_LIGHT.value.x) * k; VIEW_LIGHT.value.y += (bake.y - VIEW_LIGHT.value.y) * k;
     this.gfx.exposureTarget = THREE.MathUtils.lerp(lv.info.night ? 2.3 : 1.7, 1.0, Math.min(1, VIEW_LIGHT.value.x * 1.3 + VIEW_LIGHT.value.y * 0.08));
-    this.audio.setIndoor(1 - lv.skyAt(dead ? cam.position : p.pos));
+    this.audio.setIndoor(1 - lv.skyAt(dead ? cam.position : p.pos)); this.audio.quietBirds = !!lv.info.night || !!lv.info.rain; if (this.visible) this.audio.setRain(!!lv.info.rain);
     if (p.vaulting) lv.shootGlass(p.eye, _fwd.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw)), 1.3);
     const fov = settings.fov / THREE.MathUtils.lerp(1, p.adsZoom, p.adsAmount) + (p.sprinting ? 3 * p.moveAmount : 0);
     if (!dead && Math.abs(cam.fov - fov) > 0.01) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 18); cam.updateProjectionMatrix(); this.fx.resize(innerHeight, cam.fov); }

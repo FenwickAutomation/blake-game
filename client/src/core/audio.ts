@@ -216,12 +216,24 @@ export class AudioEngine {
   }
 
   // ---- loops -----------------------------------------------------------
+  /** No birdsong at night or in the rain. */
+  quietBirds = false;
   private indoor = 0; private ambGain: GainNode | null = null; private ambFilter: BiquadFilterNode | null = null; private roomGain!: GainNode;
   /** 0 = out in the open, 1 = deep inside a building. Changes reverb and how the outdoors sounds. */
   setIndoor(v: number) {
     if (!this.started || Math.abs(v - this.indoor) < 0.02) return; this.indoor = v; const t = this.ctx.currentTime;
     this.reverbGain.gain.setTargetAtTime(0.55 * (1 - v * 0.8), t, 0.3); this.roomGain.gain.setTargetAtTime(0.9 * v, t, 0.3);
     if (this.ambFilter) this.ambFilter.frequency.setTargetAtTime(420 - v * 250, t, 0.4); if (this.ambGain) this.ambGain.gain.setTargetAtTime(0.085 * (1 - v * 0.55), t, 0.4);
+  }
+  private rainNodes: { stop: () => void; g: GainNode; f: BiquadFilterNode } | null = null;
+  /** Steady rain. Sounds full outside and dull through the roof indoors. */
+  setRain(on: boolean) {
+    if (!this.started) return;
+    if (!on) { this.rainNodes?.stop(); this.rainNodes = null; return; }
+    if (this.rainNodes) { this.rainNodes.g.gain.setTargetAtTime(0.16 * (1 - this.indoor * 0.6), this.ctx.currentTime, 0.4); this.rainNodes.f.frequency.setTargetAtTime(5200 - this.indoor * 4200, this.ctx.currentTime, 0.4); return; }
+    const ctx = this.ctx, src = ctx.createBufferSource(); src.buffer = this.noise; src.loop = true; const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 900; const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 5200; const g = ctx.createGain(); g.gain.value = 0.0001; g.gain.linearRampToValueAtTime(0.16, ctx.currentTime + 2);
+    src.connect(hp); hp.connect(f); f.connect(g); g.connect(this.sfx); src.start();
+    this.rainNodes = { g, f, stop: () => { g.gain.cancelScheduledValues(ctx.currentTime); g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.3); setTimeout(() => src.stop(), 1500); } };
   }
   /** Outdoor wind bed with occasional birdsong (muffled indoors). */
   setAmbience(on: boolean) {
@@ -234,7 +246,7 @@ export class AudioEngine {
     const lfo = ctx.createOscillator(); lfo.frequency.value = 0.09; const lg = ctx.createGain(); lg.gain.value = 150; lfo.connect(lg); lg.connect(f.frequency);
     src.connect(f); f.connect(g); g.connect(this.sfx); src.start(); lfo.start();
     const birds = setInterval(() => {
-      if (ctx.state !== 'running' || Math.random() < 0.45) return;
+      if (ctx.state !== 'running' || Math.random() < 0.45 || this.quietBirds) return;
       const out = this.out(new THREE.Vector3((Math.random() - 0.5) * 60, 8 + Math.random() * 6, (Math.random() - 0.5) * 60), 0.2, this.indoor > 0.5); const base = 2600 + Math.random() * 2600, n = 2 + Math.floor(Math.random() * 4);
       for (let i = 0; i < n; i++) this.tone(out, { t: i * (0.09 + Math.random() * 0.05), dur: 0.07, gain: 0.5 * (1 - this.indoor * 0.6), f0: base * (1 + Math.random() * 0.25), f1: base * (0.8 + Math.random() * 0.5) });
     }, 1700);

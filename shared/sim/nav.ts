@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import type { SimWorld } from './world';
 
-const CS = 0.4, STEP = 0.36, R = 0.38;
+const CS = 0.4, STEP = 0.36, R = 0.33; // doorways must be at least 1.1 m wide so a grid line always passes through
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3();
 const DOWN = new THREE.Vector3(0, -1, 0), UP = new THREE.Vector3(0, 1, 0);
@@ -29,7 +29,7 @@ export class NavGrid {
     // 1. find every walkable surface under each grid column
     for (let iz = 0; iz < this.nz; iz++) for (let ix = 0; ix < this.nx; ix++) {
       const x = this.x0 + ix * CS, z = this.z0 + iz * CS; let from = top;
-      for (let guard = 0; guard < 6 && from > -0.3; guard++) {
+      for (let guard = 0; guard < 16 && from > -0.3; guard++) {
         const h = level.rayStatic(_o.set(x, from, z), DOWN, from + 1); if (!h) break;
         from = h.point.y - 0.05;
         if (h.back || h.normal.y < 0.7 || h.point.y < -0.2) continue;

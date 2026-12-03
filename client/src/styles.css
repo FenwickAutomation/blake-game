@@ -172,6 +172,7 @@ kbd { font-family:var(--head); font-weight:600; font-size:12px; letter-spacing:.
 #killcard { position:absolute; left:50%; bottom:20%; transform:translateX(-50%); text-align:center; padding:10px 26px; background:rgba(10,12,15,.72); border-top:2px solid var(--enemy); opacity:0; transition:opacity .3s; text-shadow:none; } #killcard.show { opacity:1; }
 #killcard span { display:block; font-size:11px; letter-spacing:.3em; color:var(--muted); } #killcard b { display:block; font-size:30px; letter-spacing:.14em; color:var(--orange); line-height:1.1; } #killcard em { font-style:normal; font-size:12px; letter-spacing:.2em; color:#d5d8dc; }
 #gadget { position:absolute; right:34px; bottom:178px; display:none; align-items:center; gap:8px; padding:4px 10px; background:rgba(10,12,15,.5); border-right:2px solid #fff; font-size:13px; letter-spacing:.14em; } #gadget.show { display:flex; } #gadget.none { opacity:.4; } #gadget span { font-size:16px; font-weight:700; } #gadget kbd { font-size:10px; }
+.wcard.op i { width:10px; height:38px; border:1px solid rgba(255,255,255,.3); } .gad { display:flex; gap:12px; align-items:baseline; padding:7px 10px; margin-bottom:4px; background:rgba(255,255,255,.05); font-family:var(--head); letter-spacing:.14em; font-size:14px; } .gad b { color:var(--accent); font-size:17px; }
 /* settings extras */
 .tabs { display:flex; gap:4px; margin-bottom:6px; border-bottom:1px solid var(--line); } .tabs button { padding:9px 14px; font-family:var(--head); font-weight:600; letter-spacing:.2em; font-size:13px; color:#9aa0a8; border-bottom:2px solid transparent; margin-bottom:-1px; transition:color .15s; }
 .tabs button:hover { color:#fff; } .tabs button.on { color:var(--accent); border-bottom-color:var(--accent); }
@@ -203,3 +204,14 @@ kbd { font-family:var(--head); font-weight:600; font-size:12px; letter-spacing:.
 @media (max-height:760px) { #menu { top:calc(7vh + 96px); } #title header { top:6vh; } .mi { padding-top:7px; padding-bottom:7px; font-size:21px; } .mi.primary { font-size:25px; } }
 
 @media (max-width:1250px) { #loadout { grid-template-columns:270px 1fr 320px; gap:0 18px; padding:3vh 3vw; } .lo-title h3 { font-size:30px; } .wcard img { width:84px; } }
+
+/* multiplayer lobby */
+.txt { width:100%; padding:10px 12px; font-family:var(--head); font-weight:600; font-size:17px; letter-spacing:.14em; text-transform:uppercase; color:#fff; background:rgba(0,0,0,.35); border:1px solid var(--line); outline:none; } .txt:focus { border-color:var(--accent); }
+.txt.code { width:130px; text-align:center; font-size:24px; letter-spacing:.4em; padding-left:.4em; }
+.mp-row { display:flex; gap:8px; align-items:stretch; } .mp-row .btn { margin-top:0; flex:1; width:auto; padding:11px 14px; font-size:14px; }
+.mp-msg { color:var(--orange) !important; min-height:18px; margin-top:10px; }
+.lobby-code { font-family:var(--head); font-weight:700; font-size:68px; letter-spacing:.34em; padding-left:.34em; text-align:center; color:var(--accent); line-height:1.1; margin:6px 0 12px; text-shadow:0 0 30px rgba(255,178,56,.35); user-select:text; }
+.teams { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; } .team h5 { font-family:var(--head); letter-spacing:.2em; font-size:12px; padding:6px 10px; border-bottom:2px solid #3d9bff; color:#9fcbff; } .team.t1 h5 { border-color:var(--orange); color:#ffc59f; }
+.pl { display:flex; align-items:center; gap:8px; padding:7px 10px; background:rgba(255,255,255,.04); border-bottom:1px solid rgba(255,255,255,.05); font-family:var(--head); letter-spacing:.08em; font-size:14px; } .pl.me { background:rgba(255,178,56,.12); } .pl b { font-weight:600; flex:1; overflow:hidden; text-overflow:ellipsis; }
+.pl i { font-style:normal; font-size:10px; letter-spacing:.16em; padding:1px 5px; border:1px solid var(--accent); color:var(--accent); } .pl span { font-size:11px; letter-spacing:.14em; color:#7c828b; } .pl span.rd { color:#7ddc8a; } .pl.empty { color:#5d636c; justify-content:center; font-size:12px; }
+.seg.ro button { cursor:default; opacity:.6; } .seg.ro button.on { opacity:1; } .btn.go.wait { background:rgba(255,255,255,.06); color:#8a9099; border-color:var(--line); font-size:13px; cursor:default; }

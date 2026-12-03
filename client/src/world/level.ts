@@ -114,7 +114,7 @@ export class Level extends SimWorld {
     for (const l of this.lamps) { const n = Math.sin(time * 31) * Math.sin(time * 7.3) + Math.sin(time * 53.7) * 0.5, k = n > 1.05 ? 0.15 : 1; l.light.intensity = l.base * k; if (l.mat) l.mat.emissiveIntensity = 5 * k; }
     if (cam) {
       if (this.dust) { const u = this.dust.uniforms; u.uCam.value.copy(cam.position); u.uTime.value = time; u.uScale.value = innerHeight / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2)); u.uLight.value = 0.25 + this.light(cam.position) * 0.75; }
-      if (this.rain) { const u = this.rain.uniforms; u.uCam.value.copy(cam.position); u.uTime.value = time; u.uOpen.value += ((this.skyAt(cam.position) > 0.25 ? 1 : 0.35) - u.uOpen.value) * 0.1; }
+      if (this.rain) { const u = this.rain.uniforms; u.uCam.value.copy(cam.position); u.uTime.value = time; u.uOpen.value += ((this.skyAt(cam.position) > 0.25 ? 1 : 0) - u.uOpen.value) * 0.1; }
     }
     for (let i = 0; i < this.doors.length; i++) { const d = this.doors[i], g = this.doorMeshes[i]; g.visible = !d.broken; g.rotation.y = d.rotY + d.open * d.swing; }
     for (let i = 0; i < this.brks.length; i++) this.brkMeshes[i].visible = this.brks[i].alive;

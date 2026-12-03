@@ -2,6 +2,8 @@ import type * as THREE from 'three';
 import type { LevelBuilder } from '../sim/builder';
 import { COMPOUND } from './killhouse';
 import { HOUSE } from './house';
+import { OFFICE } from './office';
+import { WAREHOUSE } from './warehouse';
 
 export interface MapDef {
   id: string; name: string; subtitle: string; blurb: string;
@@ -17,5 +19,5 @@ export interface MapDef {
   /** Title-screen camera moves: [from, to, lookAt]. */
   menuShots: [number[], number[], number[]][];
 }
-export const MAPS: Record<string, MapDef> = { house: HOUSE, compound: COMPOUND };
-export const MAP_ORDER = ['house', 'compound'];
+export const MAPS: Record<string, MapDef> = { house: HOUSE, office: OFFICE, warehouse: WAREHOUSE, compound: COMPOUND };
+export const MAP_ORDER = ['house', 'office', 'warehouse', 'compound'];

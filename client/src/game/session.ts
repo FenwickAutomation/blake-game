@@ -8,6 +8,7 @@ import { Match, type Human } from '../../../shared/sim/match';
 import type { Level } from '../world/level';
 import type { Player } from './player';
 import { loadout, store } from '../core/settings';
+import type { Net } from '../core/net';
 
 export interface Session {
   online: boolean; myId: number; state: MatchState;
@@ -41,4 +42,37 @@ export class OfflineSession implements Session {
   setMe(weaponId: string, light: boolean) { this.me.weaponId = weaponId; this.me.lightOn = light; }
   gadgets() { return this.me.gadgets; }
   dispose() { this.match.world.emit = () => {}; }
+}
+
+const a3 = (v: THREE.Vector3): [number, number, number] => [+v.x.toFixed(3), +v.y.toFixed(3), +v.z.toFixed(3)];
+/** Online: the server runs the match. We send what we do and play back what it tells us. */
+export class NetSession implements Session {
+  online = true; state: MatchState; private sendT = 0; private epoch = -1; private started = false; private weaponId = 'ar'; private light = false; private gad: Partial<Record<NadeKind, number>> = {};
+  constructor(private net: Net, public myId: number, private level: Level, private player: Player) { this.state = net.snap!.s; }
+  update(dt: number) {
+    const net = this.net, snap = net.snap!, p = this.player, you = snap.you; this.state = snap.s; this.gad = you.gadgets;
+    const evs = net.evs; net.evs = [];
+    if (!this.started) { this.started = true; const me = this.state.actors.find((a) => a.id === this.myId); if (me && me.alive && !evs.some((e) => e.t === 'spawn' && e.id === this.myId)) evs.unshift({ t: 'spawn', id: this.myId, p: [me.x, me.y, me.z], yaw: me.yaw }); }
+    for (const e of evs) { this.level.applyEv(e); if (e.t === 'spawn' && e.id === this.myId) p.spawn(new THREE.Vector3(e.p[0], e.p[1], e.p[2]), e.yaw); }
+    this.level.update(dt);
+    p.health = you.hp; p.armour = you.armour;
+    if (you.corr && you.epoch === this.epoch) p.pos.set(you.corr[0], you.corr[1], you.corr[2]); // the server disagreed with where we said we were
+    this.epoch = you.epoch;
+    this.sendT += dt;
+    if (this.sendT >= 1 / 30) {
+      this.sendT = 0;
+      const loud = !p.onGround || p.speed2d < 0.5 ? 0 : p.sprinting ? 1.35 : p.crouch > 0.5 ? 0.22 : p.walking ? 0.3 : 1;
+      net.send({ t: 'in', e: this.epoch, p: a3(p.pos), yaw: +p.yaw.toFixed(3), pitch: +p.pitch.toFixed(3), cr: +p.crouch.toFixed(2), ln: +p.lean.toFixed(2), sp: loud, w: this.weaponId, l: this.light });
+    }
+    return evs;
+  }
+  shoot(origin: THREE.Vector3, dirs: THREE.Vector3[], def: WeaponDef, muzzle: THREE.Vector3, sup: boolean) { this.net.send({ t: 'shoot', o: a3(origin), dirs: dirs.map(a3), w: def.id, m: a3(muzzle), sup }); }
+  melee(origin: THREE.Vector3, dir: THREE.Vector3) { this.net.send({ t: 'melee', o: a3(origin), d: a3(dir) }); }
+  interact(a: 'plant' | 'defuse') { this.net.send({ t: 'act', a }); }
+  useDoor() { this.net.send({ t: 'door' }); }
+  throwNade(kind: NadeKind, origin: THREE.Vector3, dir: THREE.Vector3) { this.net.send({ t: 'nade', kind, o: a3(origin), d: a3(dir) }); }
+  ping(p: THREE.Vector3, kind: string) { this.net.send({ t: 'mark', p: a3(p), kind }); }
+  setMe(weaponId: string, light: boolean) { this.weaponId = weaponId; this.light = light; }
+  gadgets() { return this.gad; }
+  dispose() {}
 }

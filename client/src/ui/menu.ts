@@ -7,11 +7,13 @@ import { GAME_VERSION } from '../../../shared/protocol';
 import { MAPS, MAP_ORDER } from '../../../shared/maps';
 import { DIFFS, MODES, type Difficulty, type MatchConfig, type ModeId } from '../../../shared/sim/types';
 import { Hud } from './hud';
+import type { Net } from '../core/net';
 import type { ResultView as MatchResult } from '../game/view';
+import { ATTACKERS, DEFENDERS, OPERATORS, opFor } from '../../../shared/operators';
 import { WEAPONS, PRIMARIES, SECONDARIES, OPTICS, statBars, type WeaponDef, type OpticId, type LaserColor } from '../../../shared/weapons';
 
 const $ = (id: string) => document.getElementById(id)!;
-export interface MenuActions { play: (cfg: MatchConfig) => void; resume: () => void; restart: () => void; quitToMenu: () => void; gfxChanged: () => void }
+export interface MenuActions { net: Net; play: (cfg: MatchConfig) => void; resume: () => void; restart: () => void; quitToMenu: () => void; gfxChanged: () => void }
 type Tab = 'controls' | 'gameplay' | 'graphics' | 'audio';
 
 export class Menu {
@@ -22,12 +24,12 @@ export class Menu {
   cfg: MatchConfig = { mode: 'tdm', difficulty: 'regular', teamSize: 3, map: 'house', ...store.get<Partial<MatchConfig>>('match', {}) };
 
   constructor(private audio: AudioEngine, private input: Input, private preview: WeaponPreview, private act: MenuActions) {
-    $('ver').textContent = `v${GAME_VERSION} · Stage 4 build`;
+    $('ver').textContent = `v${GAME_VERSION}`;
     this.build($('menu'), [
       { id: 'play', label: 'PLAY OFFLINE', primary: true, run: () => this.toggle('play', this.titlePanel) },
-      { id: 'mp', label: 'MULTIPLAYER', soon: true },
+      { id: 'mp', label: 'MULTIPLAYER', run: () => this.toggle('mp', this.titlePanel) },
       { id: 'loadout', label: 'LOADOUT', run: () => this.showLoadout(true) },
-      { id: 'ops', label: 'OPERATORS', soon: true },
+      { id: 'ops', label: 'OPERATORS', run: () => this.showLoadout(true, 'ops') },
       { id: 'settings', label: 'SETTINGS', run: () => this.toggle('settings', this.titlePanel) },
       { id: 'stats', label: 'STATS', soon: true },
       { id: 'credits', label: 'CREDITS', run: () => this.toggle('credits', this.titlePanel) },
@@ -43,6 +45,7 @@ export class Menu {
     this.click($('end-again'), () => act.play(this.cfg), 'start'); this.click($('end-menu'), () => act.quitToMenu());
     $('lo-back').addEventListener('click', () => { this.audio.ui('back'); this.showLoadout(false); });
     addEventListener('keydown', (e) => { if (e.code === 'Escape' && this.loadoutOpen && !this.input.capture) this.showLoadout(false); });
+    $('lo-att').addEventListener('click', () => {});
     addEventListener('resize', () => this.preview.resize());
   }
   private click(el: HTMLElement, fn: () => void, sound: 'click' | 'start' | 'back' = 'click') {
@@ -65,12 +68,12 @@ export class Menu {
     if (was === kind) { this.audio.ui('back'); return; }
     this.open = kind; this.render(kind, panel);
     panel.classList.add('open'); panel.scrollTop = 0;
-    const id = { settings: panel === this.titlePanel ? 'settings' : 'psettings', credits: 'credits', quit: 'quit', play: 'play' }[kind]!;
+    const id = { settings: panel === this.titlePanel ? 'settings' : 'psettings', credits: 'credits', quit: 'quit', play: 'play', mp: 'mp', stats: 'stats' }[kind]!;
     document.querySelector(`.mi[data-id="${id}"]`)?.classList.add('active');
   }
   private render(kind: string, panel: HTMLElement) {
     panel.innerHTML = '';
-    if (kind === 'play') this.playPanel(panel); else if (kind === 'settings') this.settingsPanel(panel); else if (kind === 'credits') this.creditsPanel(panel); else this.quitPanel(panel);
+    if (kind === 'play') this.playPanel(panel); else if (kind === 'mp') this.mpPanel(panel); else if (kind === 'settings') this.settingsPanel(panel); else if (kind === 'credits') this.creditsPanel(panel); else this.quitPanel(panel);
   }
 
   // ------------------------------------------------------------------ operation setup
@@ -94,8 +97,57 @@ export class Menu {
     if (c.mode === 'training') p.insertAdjacentHTML('beforeend', '<p class="note" style="margin-top:8px">Training always takes place at the Training Compound.</p>');
     const go = document.createElement('button'); go.className = 'btn go'; go.textContent = 'DEPLOY'; this.click(go, () => this.act.play({ ...c, map: c.mode === 'training' ? 'compound' : c.map }), 'start'); p.appendChild(go);
   }
-  showEnd(r: MatchResult | null, ffa = false) {
+  // ------------------------------------------------------------------ multiplayer lobby
+  private mpMsg = '';
+  /** The lobby changed (someone joined, readied up…). */
+  lobbyChanged() { if (this.open === 'mp') { const top = this.titlePanel.scrollTop; this.render('mp', this.titlePanel); this.titlePanel.scrollTop = top; } }
+  mpError(msg: string) { this.mpMsg = msg; this.lobbyChanged(); }
+  openMp() { if (this.open !== 'mp') this.toggle('mp', this.titlePanel); }
+  private mpPanel(p: HTMLElement) {
+    const net = this.act.net, L = net.lobby, esc = (t: string) => t.replace(/[<>&]/g, '');
+    const btn = (label: string, fn: () => void, cls = 'btn', sound: 'click' | 'start' | 'back' = 'click') => { const b = document.createElement('button'); b.className = cls; b.textContent = label; this.click(b, fn, sound); return b; };
+    if (!L) {
+      p.insertAdjacentHTML('beforeend', `<h3>MULTIPLAYER</h3><div class="sub">Play with friends over the internet. One of you creates a lobby and shares its 4-digit code.</div>
+        <h4>YOUR NAME</h4><input class="txt" id="mp-name" maxlength="14" placeholder="PLAYER" value="${esc(store.get<string>('name', ''))}">
+        <h4>START A LOBBY</h4><div class="mp-row" id="mp-new"></div>
+        <h4>JOIN A FRIEND</h4><div class="mp-row" id="mp-join"><input class="txt code" id="mp-code" maxlength="4" inputmode="numeric" placeholder="0000"></div>
+        <p class="note mp-msg">${net.connected ? esc(this.mpMsg) : 'Not connected to the server yet. Trying again every few seconds…'}</p>`);
+      const name = p.querySelector('#mp-name') as HTMLInputElement, code = p.querySelector('#mp-code') as HTMLInputElement;
+      name.addEventListener('input', () => store.set('name', name.value.replace(/[^\w \-]/g, '').slice(0, 14)));
+      code.addEventListener('input', () => { code.value = code.value.replace(/\D/g, '').slice(0, 4); });
+      const join = (how?: 'create' | 'random') => { this.mpMsg = ''; if (!how && code.value.length !== 4) { this.mpError('Type the 4-digit code your friend gave you.'); return; } net.send({ t: 'join', code: code.value, how, name: store.get<string>('name', '') || 'PLAYER', atk: loadout.atk, def: loadout.def }); };
+      code.addEventListener('keydown', (e) => { if (e.code === 'Enter') join(); });
+      p.querySelector('#mp-new')!.append(btn('CREATE LOBBY', () => join('create'), 'btn go', 'start'), btn('QUICK PLAY', () => join('random'), 'btn'));
+      p.querySelector('#mp-join')!.append(btn('JOIN', () => join(), 'btn'));
+      p.insertAdjacentHTML('beforeend', '<p class="note">QUICK PLAY drops you into any open lobby, or makes a new one if none are open. To test on your own, open the game in two browser tabs and join the same code.</p>');
+      return;
+    }
+    const me = L.players.find((x) => x.id === L.you), host = !!me?.host, c = L.cfg, inMatch = L.state === 'match';
+    p.insertAdjacentHTML('beforeend', `<h3>LOBBY</h3><div class="sub">Share this code with your friends so they can join.</div><div class="lobby-code">${L.code}</div><div class="teams"></div><div class="mp-row" id="mp-acts"></div>`);
+    const teams = p.querySelector('.teams')!;
+    for (const t of [0, 1]) { const list = L.players.filter((x) => x.team === t); teams.insertAdjacentHTML('beforeend', `<div class="team t${t}"><h5>${t ? 'ORANGE' : 'BLUE'} TEAM</h5>${list.map((x) => `<div class="pl${x.id === L.you ? ' me' : ''}"><b>${esc(x.name)}</b>${x.host ? '<i>HOST</i>' : ''}<span class="${x.ready || x.host ? 'rd' : ''}">${x.host ? 'READY' : x.ready ? 'READY' : 'NOT READY'}</span></div>`).join('') || '<div class="pl empty">— empty —</div>'}</div>`); }
+    const acts = p.querySelector('#mp-acts')!;
+    if (!inMatch) { acts.append(btn('SWITCH TEAM', () => net.send({ t: 'team', team: 1 - (me?.team ?? 0) }))); if (!host) acts.append(btn(me?.ready ? 'NOT READY' : 'READY UP', () => net.send({ t: 'ready', ready: !me?.ready }), me?.ready ? 'btn' : 'btn go', 'start')); }
+    acts.append(btn('LEAVE', () => { this.mpMsg = ''; net.send({ t: 'leave' }); }, 'btn', 'back'));
+    const setCfg = (patch: Partial<MatchConfig>) => net.send({ t: 'cfg', cfg: { ...c, ...patch } });
+    const seg = <T extends string | number | boolean>(title: string, opts: [T, string][], cur: T, set: (v: T) => void) => {
+      p.insertAdjacentHTML('beforeend', `<h4>${title}</h4>`); const box = document.createElement('div'); box.className = 'seg' + (host && !inMatch ? '' : ' ro'); box.style.display = 'flex';
+      for (const [v, name] of opts) { const b = document.createElement('button'); b.textContent = name; if (v === cur) b.classList.add('on'); if (host && !inMatch) this.click(b, () => set(v)); box.appendChild(b); }
+      p.appendChild(box);
+    };
+    seg<ModeId>('MODE', (['bomb', 'tdm', 'ffa'] as ModeId[]).map((m) => [m, MODES[m].name]), c.mode, (v) => setCfg({ mode: v }));
+    seg<string>('MAP', MAP_ORDER.filter((m) => !MAPS[m].training).map((m) => [m, MAPS[m].name]), c.map, (v) => setCfg({ map: v }));
+    seg<number>(c.mode === 'ffa' ? 'PLAYERS' : 'TEAM SIZE', [1, 2, 3, 4, 5].map((n) => [n, c.mode === 'ffa' ? String(n * 2) : `${n} v ${n}`]), c.teamSize, (v) => setCfg({ teamSize: v }));
+    if (c.mode === 'bomb') seg<number>('ROUNDS TO WIN', [2, 3, 4, 5].map((n) => [n, String(n)]), c.wins ?? 4, (v) => setCfg({ wins: v }));
+    seg<boolean>('FILL EMPTY SLOTS WITH BOTS', [[true, 'ON'], [false, 'OFF']], c.bots !== false, (v) => setCfg({ bots: v }));
+    if (c.bots !== false) seg<Difficulty>('BOT SKILL', (Object.keys(DIFFS) as Difficulty[]).map((d) => [d, DIFFS[d].label]), c.difficulty, (v) => setCfg({ difficulty: v }));
+    if (inMatch) p.insertAdjacentHTML('beforeend', '<p class="note" style="margin-top:14px">A match is in progress…</p>');
+    else if (host) { const all = L.players.every((x) => x.ready || x.host), go = btn(all ? 'START MATCH' : 'WAITING FOR EVERYONE TO READY UP', () => { if (all) net.send({ t: 'start' }); }, 'btn go' + (all ? '' : ' wait'), 'start'); p.appendChild(go); }
+    else p.insertAdjacentHTML('beforeend', '<p class="note" style="margin-top:14px">The host picks the map and mode and starts the match once everyone is ready.</p>');
+  }
+  showEnd(r: MatchResult | null, ffa = false, online = false) {
     $('endscreen').classList.toggle('show', !!r); if (!r) return;
+    $('end-again').style.display = online ? 'none' : ''; $('end-menu').textContent = online ? 'LEAVE LOBBY' : 'MAIN MENU'; $('end-note').textContent = online ? 'Returning to the lobby in a few seconds…' : '';
     const t = $('end-title'); t.textContent = r.title; t.className = r.win ? 'win' : 'lose'; $('end-sub').textContent = r.sub; $('end-mvp').innerHTML = `MVP  <b>${r.mvp}</b>`;
     $('end-table').innerHTML = Hud.tableHtml(r.rows, ffa);
   }
@@ -210,7 +262,7 @@ export class Menu {
       <h4>MADE BY</h4><p style="font-size:22px;color:#fff;font-family:var(--head);letter-spacing:.14em;font-weight:600">BLAKE FENWICK</p>
       <h4>TEXTURES, SKY &amp; 3D PROPS — POLY HAVEN (CC0)</h4>
       <ul><li><b>Textures:</b> Asphalt 02, Concrete Floor Worn 001, Plywood, Painted Concrete, Concrete Wall 008, Corrugated Iron 02, Metal Plate, Brown Planks 05, Rubber Tiles, Wood Floor, Laminate Floor 02, Floor Tiles 06, Dirty Carpet, White Plaster 02, Red Brick 03, Grey Roof Tiles 02, Leafy Grass, Garage Floor, Wood Cabinet Worn Long, Kitchen Wood, Weathered Planks, Concrete Floor 02, Wood Floor Deck</li>
-      <li><b>Sky:</b> Kloofendal 48d Partly Cloudy (Pure Sky)</li>
+      <li><b>Skies:</b> Kloofendal 48d Partly Cloudy, Kloofendal Overcast, Qwantani Night (Pure Sky)</li>
       <li><b>Models:</b> Sofa 01, Sofa 02, Arm Chair 01, Modern Coffee Table 01, Television 01, Wooden Bookshelf Worn, Steel Frame Shelves 01, Wooden Table 01, Painted Wooden Cabinet, Drawer Cabinet, Gothic Bed 01, Classic Nightstand 01, Side Table 01, Potted Plant 04, Hanging Picture Frame 01 &amp; 02, Metal Office Desk, Wooden Picnic Table, Covered Car, Metal Tool Chest, Cardboard Box 01, Propane Tank, Metal Trash Can, Planter Box 01, Street Lamp 01, Wall Clock, Throw Pillows 01, Electric Stove, Wooden Crate 02, Barrel 01, Concrete Road Barrier, Old Tyre, Metal Jerrycan, Wooden Military Crate, Ammo Box</li>
       <li>polyhaven.com — thank you to the Poly Haven team and its artists.</li></ul>
       <h4>FONTS (SIL OPEN FONT LICENSE)</h4><ul><li><b>Rajdhani</b> — Indian Type Foundry</li><li><b>Inter</b> — Rasmus Andersson</li></ul>
@@ -223,9 +275,27 @@ export class Menu {
   setNet(state: 'on' | 'off' | 'wait', text: string) { const d = document.querySelector('#net .dot')!; d.className = 'dot ' + (state === 'wait' ? '' : state); $('net-text').textContent = text; }
 
   // ------------------------------------------------------------------ loadout
-  showLoadout(on: boolean) {
+  private loKind: 'guns' | 'ops' = 'guns'; private opSide: 'atk' | 'def' = 'atk';
+  showLoadout(on: boolean, kind: 'guns' | 'ops' = 'guns') {
     this.loadoutOpen = on; $('loadout').classList.toggle('show', on);
-    if (on) { this.closePanels(); this.renderLoadout(); this.preview.start($('lo-view')); } else this.preview.stop();
+    if (on) { this.loKind = kind; this.closePanels(); $('lo-heading').textContent = kind === 'ops' ? 'OPERATORS' : 'LOADOUT'; if (kind === 'ops') this.renderOperators(); else this.renderLoadout(); this.preview.start($('lo-view')); } else this.preview.stop();
+  }
+  private renderOperators() {
+    const side = this.opSide, cur = opFor(side === 'atk' ? loadout.atk : loadout.def, side);
+    const tabs = $('lo-tabs'); tabs.innerHTML = '';
+    for (const t of ['atk', 'def'] as const) { const b = document.createElement('button'); b.textContent = t === 'atk' ? 'ATTACKERS' : 'DEFENDERS'; if (t === side) b.classList.add('on'); this.click(b, () => { this.opSide = t; this.renderOperators(); }); tabs.appendChild(b); }
+    const list = $('lo-list'); list.innerHTML = '';
+    for (const o of side === 'atk' ? ATTACKERS : DEFENDERS) {
+      const b = document.createElement('button'); b.className = 'wcard op' + (o.id === cur.id ? ' on' : ''); b.innerHTML = `<i style="background:#${o.look.gear.toString(16).padStart(6, '0')}"></i><div><b>${o.name}</b><span>${o.role}</span></div>`;
+      this.click(b, () => { if (side === 'atk') loadout.atk = o.id; else loadout.def = o.id; saveLoadout(); this.renderOperators(); }); list.appendChild(b);
+    }
+    this.preview.setOperator(cur, WEAPONS[loadout.primary], loadout.att[loadout.primary]);
+    $('lo-name').textContent = cur.name; $('lo-role').textContent = `${side === 'atk' ? 'ATTACKER' : 'DEFENDER'} · ${cur.role.toUpperCase()}`; $('lo-desc').textContent = cur.blurb;
+    const bars = { Armour: cur.armour / 140, Speed: (cur.speed - 0.9) / 0.18 };
+    $('lo-stats').innerHTML = Object.entries(bars).map(([k, v]) => `<div class="stat"><span>${k}</span><div><i style="width:${Math.round(Math.max(0.08, Math.min(1, v)) * 100)}%"></i></div></div>`).join('') + `<div class="nums"><div><b>${cur.armour}</b><span>ARMOUR</span></div><div><b>${Math.round(cur.speed * 100)}%</b><span>SPEED</span></div></div>`;
+    const names: Record<string, string> = { frag: 'FRAG GRENADE', flash: 'FLASHBANG', smoke: 'SMOKE GRENADE', breach: 'BREACHING CHARGE' };
+    $('lo-att').innerHTML = '<div class="att"><h5>GADGETS</h5>' + Object.entries(cur.gadgets).map(([k, n]) => `<div class="gad"><b>×${n}</b>${names[k]}</div>`).join('') + `</div><div class="att"><h5>SPECIALITY</h5><small style="font-size:13.5px;color:#d5d8dc">${cur.perkText}</small></div><div class="att"><small>You play your attacker when attacking and your defender when defending. In Team Deathmatch and Free For All you use your attacker.</small></div>`;
+    void OPERATORS;
   }
   private renderLoadout() {
     const def = WEAPONS[this.loTab === 'primary' ? loadout.primary : loadout.secondary], att = loadout.att[def.id];

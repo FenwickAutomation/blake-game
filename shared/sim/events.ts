@@ -4,7 +4,7 @@ export type V3 = [number, number, number];
 export type NadeKind = 'frag' | 'smoke' | 'flash' | 'breach';
 export type Ev =
   | { t: 'shot'; id: number; cls: string; sup: boolean; m: V3; ends: V3[] }
-  | { t: 'impact'; p: V3; n: V3; s: number; d: boolean; q: boolean }
+  | { t: 'impact'; p: V3; n: V3; s: number; d: boolean; q: boolean; by?: number }
   | { t: 'blood'; p: V3; d: V3 }
   | { t: 'hit'; by: number; head: boolean; kill: boolean }
   | { t: 'dmg'; id: number; amt: number; from: V3 | null }
@@ -16,7 +16,7 @@ export type Ev =
   | { t: 'explode'; p: V3; kind: NadeKind }
   | { t: 'beep'; p: V3 }
   | { t: 'glass'; i: number; n: V3 }
-  | { t: 'door'; i: number; open: number; kick: boolean }
+  | { t: 'door'; i: number; open: number; kick: boolean; sw?: number }
   | { t: 'brk'; i: number; hp: number; p: V3 | null }
   | { t: 'nade'; id: number; kind: NadeKind; p: V3; v: V3 }
   | { t: 'nadeEnd'; id: number }

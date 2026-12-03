@@ -7,7 +7,7 @@ Corrugated Iron 02, Metal Plate, Brown Planks 05, Rubber Tiles, Wood Floor, Lami
 Dirty Carpet, White Plaster 02, Red Brick 03, Grey Roof Tiles 02, Leafy Grass, Garage Floor,
 Wood Cabinet Worn Long, Kitchen Wood, Weathered Planks, Concrete Floor 02, Wood Floor Deck
 
-**Sky (HDRI):** Kloofendal 48d Partly Cloudy (Pure Sky)
+**Sky (HDRI):** Kloofendal 48d Partly Cloudy (Pure Sky), Kloofendal Overcast (Pure Sky), Qwantani Night (Pure Sky)
 
 **Models:** Sofa 01, Sofa 02, Arm Chair 01, Modern Coffee Table 01, Television 01, Wooden Bookshelf Worn,
 Steel Frame Shelves 01, Wooden Table 01, Painted Wooden Cabinet, Drawer Cabinet, Gothic Bed 01,
